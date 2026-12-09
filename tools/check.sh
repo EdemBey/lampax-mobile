@@ -19,3 +19,4 @@ while IFS= read -r f; do pure+=("$f"); done < <(grep -L '^import android\.' src/
 javac --release 21 -Xlint:all -Werror -encoding UTF-8 -cp "$JSON" -d "$out/test" \
     ${pure[@]+"${pure[@]}"} test/local/lampanative/*.java "$N/tools/TestRunner.java"
 java -ea -cp "$out/test:$JSON" TestRunner "$out/test"
+tools/parity/parity.sh

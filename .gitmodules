@@ -2,3 +2,7 @@
 	path = lampa-native
 	url = https://github.com/EdemBey/lampa-native.git
 	branch = lampax
+[submodule "lampa-torbox"]
+	path = lampa-torbox
+	url = https://github.com/EdemBey/lampa-torbox.git
+	branch = master

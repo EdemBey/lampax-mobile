@@ -18,3 +18,11 @@ tools/check.sh             # lampa-native's checks, then this app's classes and 
 CRONET=1 ./build.sh        # build/lampax-mobile-cronet.apk, for Android 9-13; without CRONET for 14+
 git submodule update --remote lampa-native   # take the TV app's latest shared code
 ```
+
+## Plugin and native agree
+
+`tools/parity/` places every episode of real series (One Piece, Mushoku Tensei, Attack on Titan, Black Clover, Frieren,
+Naruto Shippuden, Breaking Bad: Kodik and Alloha lists, TMDB seasons and episode groups, YummyAnime parts) through the
+plugin's `watch.hashOf` (the `lampa-torbox` submodule) and the native's `WatchPlaceRow.hashOf` (`lampa-native`), and fails
+on any difference; `tools/check.sh` runs it. `node tools/parity/record.mjs [slug…]` records the data again (it needs the
+app's helper on an emulator at 127.0.0.1:18790 for Alloha and Turbo).
