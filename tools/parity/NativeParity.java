@@ -24,7 +24,7 @@ import org.json.JSONObject;
 /** Native side of the parity run: each fixture through WatchPlaceRow.hashOf. Usage: NativeParity fixture.json... -> JSON on stdout. */
 public final class NativeParity {
     public static void main(String[] args) throws Exception {
-        JSONArray out = new JSONArray();
+        JSONArray out = new JSONArray(), out2 = new JSONArray();
         for (String file : args) {
             JSONObject fx = new JSONObject(Files.readString(Path.of(file)));
             JSONObject c = fx.getJSONObject("card");
@@ -90,6 +90,7 @@ public final class NativeParity {
                         rows.add(new PartRow(it.isNull("shikimori_id") ? "" : it.get("shikimori_id").toString(), eps));
                     }
                 }
+                Map<Integer, List<Elt>> bySeason = new LinkedHashMap<>();
                 JSONArray lists = b.getJSONArray("lists");
                 for (int li = 0; li < lists.length(); li++) {
                     JSONObject l = lists.getJSONObject(li);
@@ -116,6 +117,7 @@ public final class NativeParity {
                         if (span != null) { int[][] sp = span; el.span = () -> sp; }
                         items.add(el);
                     }
+                    bySeason.put(season, items);
                     for (Elt el : items) {
                         WatchPlaceRow.hashOf(card, b.getString("name"), el, items, b.getInt("seasons"), null, alt, anime, armOf);
                         JSONObject r = new JSONObject();
@@ -125,9 +127,23 @@ public final class NativeParity {
                         out.put(r);
                     }
                 }
+                // level 2: which source episode every TMDB episode opens
+                List<int[]> pins = new ArrayList<>();
+                if (splits != null && card.countSeasons() == 1) {
+                    for (Map.Entry<Integer, Integer> e : splits.entrySet()) for (int n = 1; n <= e.getValue(); n++) pins.add(new int[] {e.getKey(), n});
+                } else {
+                    for (TmdbSeason s : seasons) if (s.number() > 0) for (int n = 1; n <= s.episodes(); n++) pins.add(new int[] {s.number(), n});
+                }
+                for (int[] p : pins) {
+                    int[] src = WatchPlaceRow.sourceOf(card, b.getString("name"), bySeason, new WatchPlace.Place(p[0], p[1]), alt, anime);
+                    JSONObject r = new JSONObject();
+                    r.put("title", fx.getString("title")).put("balancer", b.getString("name")).put("pin", new JSONArray(new int[] {p[0], p[1]}));
+                    r.put("source", src == null ? JSONObject.NULL : new JSONArray(src));
+                    out2.put(r);
+                }
             }
         }
-        System.out.println(out);
+        System.out.println(new JSONObject().put("l1", out).put("l2", out2));
     }
 
     private static int[] ints(JSONArray a) {
