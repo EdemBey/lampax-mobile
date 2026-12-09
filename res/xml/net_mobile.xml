@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- LampaX Mobile: the page is Lampa with whatever plugins the user adds, and those call http hosts (PlayProxy on
+     127.0.0.1, Filmix's API, self-hosted servers), as in a browser. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

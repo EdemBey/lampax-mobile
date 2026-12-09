@@ -1,0 +1,90 @@
+package local.lampanative;
+
+import java.util.ArrayList;
+import java.util.List;
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+/**
+ * LampaX Mobile's AndroidJS, the pure part: what the Lampa app (lampa-app/LAMPA, MainActivity.runPlayer and
+ * PlayerStateManager) makes of AndroidJS.openPlayer's JSON, and the Timeline it hands back when the player returns.
+ */
+final class AndroidJsRows {
+    private AndroidJsRows() {}
+
+    // MainActivity: Lampa takes the page for its Android app (Platform 'android') by this mark in the agent.
+    static String userAgent(String webView) {
+        return webView + " lampa_client";
+    }
+
+    // prepareHeaders(): the item's headers as name, value pairs (DDD's "headers"), Content-Length dropped, the
+    // WebView's own agent added when none is given.
+    static String[] headers(JSONObject data, String ua) {
+        List<String> out = new ArrayList<>();
+        JSONObject h = data.optJSONObject("headers");
+        boolean agent = false;
+        if (h != null) {
+            for (java.util.Iterator<String> keys = h.keys(); keys.hasNext(); ) { // Android's JSONObject has no keySet()
+                String key = keys.next();
+                if (key.equalsIgnoreCase("content-length")) continue;
+                if (key.equalsIgnoreCase("user-agent")) agent = true;
+                out.add(key);
+                out.add(h.optString(key));
+            }
+        }
+        if (!agent && ua != null) {
+            out.add("User-Agent");
+            out.add(ua);
+        }
+        return out.toArray(new String[0]);
+    }
+
+    /** One video of the hand-over: its link, title, still, timeline hash, start (ms) and subtitles. */
+    record Item(String url, String title, String thumbnail, String hash, long timeMs, List<String> subUrls, List<String> subNames) {}
+
+    // convertJsonToPlaylist(): the playlist when there is one, else the item itself.
+    static List<Item> playlist(JSONObject data) {
+        List<Item> out = new ArrayList<>();
+        JSONArray list = data.optJSONArray("playlist");
+        for (int i = 0; list != null && i < list.length(); i++) {
+            JSONObject o = list.optJSONObject(i);
+            if (o != null && !o.optString("url").isEmpty()) out.add(item(o));
+        }
+        if (out.isEmpty()) out.add(item(data));
+        return out;
+    }
+
+    private static Item item(JSONObject o) {
+        JSONObject t = o.optJSONObject("timeline");
+        List<String> urls = new ArrayList<>(), names = new ArrayList<>();
+        JSONArray subs = o.optJSONArray("subtitles");
+        for (int i = 0; subs != null && i < subs.length(); i++) {
+            JSONObject s = subs.optJSONObject(i);
+            if (s == null || s.optString("url").isEmpty()) continue;
+            urls.add(s.optString("url"));
+            names.add(s.optString("label").isEmpty() ? "Sub" : s.optString("label"));
+        }
+        return new Item(o.optString("url"), o.optString("title"), o.optString("thumbnail"),
+            t == null ? "0" : t.optString("hash", "0"), t == null ? 0 : Math.max(0, Math.round(t.optDouble("time", 0) * 1000)),
+            urls, names);
+    }
+
+    // runPlayer: the start index is the item played, else the first.
+    static int current(List<Item> playlist, String url) {
+        for (int i = 0; i < playlist.size(); i++) if (playlist.get(i).url().equals(url)) return i;
+        return 0;
+    }
+
+    // handleDddPlayerResult + createUpdatedPlaylistItem: what Lampa.Timeline.update gets; watched from 96 % on, or
+    // when the player reports neither a position nor a length (it played to the end). Null: nothing to say.
+    static String timeline(String hash, long posMs, long durMs) {
+        boolean ended = posMs == 0 && durMs == 0 || durMs > 0 && posMs >= durMs * 96 / 100;
+        if (!ended && (posMs <= 0 || durMs <= 0)) return null;
+        return "{\"hash\":" + JSONObject.quote(hash) + ",\"time\":" + num(ended ? 0 : posMs / 1000.0) + ",\"duration\":"
+            + num(ended ? 0 : durMs / 1000.0) + ",\"percent\":" + (ended ? 100 : posMs * 100 / durMs) + "}";
+    }
+
+    private static String num(double d) {
+        return d == Math.rint(d) ? String.valueOf((long) d) : String.valueOf(d);
+    }
+}

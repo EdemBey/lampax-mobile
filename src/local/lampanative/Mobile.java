@@ -1,0 +1,367 @@
+package local.lampanative;
+
+import android.annotation.SuppressLint;
+import android.app.Activity;
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
+import android.content.pm.ResolveInfo;
+import android.graphics.Bitmap;
+import android.net.Uri;
+import android.os.Bundle;
+import android.os.Parcelable;
+import android.util.Base64;
+import android.util.Log;
+import android.view.KeyEvent;
+import android.webkit.JavascriptInterface;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.Toast;
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+/**
+ * LampaX Mobile: Lampa in a WebView, so its DOM and JavaScript plugins work as in a browser, and the native app's
+ * PlayProxy on 127.0.0.1 as the plugin's "own server" (server/ of lampa-torbox) for Alloha and Turbo. The page gets the
+ * Lampa app's AndroidJS (lampa-app/LAMPA, AndroidJS.kt), so Lampa runs as on Android: videos and torrents open in an
+ * external player (DDD, with the plugin's X-DDD-* headers), and plugins' native requests go without CORS.
+ */
+public class Mobile extends Activity {
+    private static final String LAMPA = "http://lampa.mx"; // the site has no https
+    // The owner's plugins in one file (lampa-torbox README, "Всё сразу"), installed on the first start only.
+    private static final String PLUGINS = "https://edembey.github.io/lampa-torbox/ultra.js";
+    private static final int PLAYER = 1;
+    private WebView web;
+    private String ua;
+    // The hand-over DDD plays (runPlayer's state): its items' timeline hashes, for the answer.
+    private List<AndroidJsRows.Item> playing = List.of();
+
+    @SuppressLint("SetJavaScriptEnabled") // Lampa is a JavaScript app
+    @Override
+    protected void onCreate(Bundle saved) {
+        super.onCreate(saved);
+        web = new WebView(this);
+        WebSettings s = web.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true); // Lampa.Storage is localStorage
+        s.setMediaPlaybackRequiresUserGesture(false);
+        s.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW); // a plugin loaded over https asks http://127.0.0.1
+        ua = s.getUserAgentString();
+        s.setUserAgentString(AndroidJsRows.userAgent(ua));
+        web.addJavascriptInterface(new Js(), "AndroidJS");
+        web.setWebViewClient(new WebViewClient() {
+            @Override
+            public void onPageStarted(WebView v, String url, Bitmap icon) {
+                // shortcut: set at page start, which is not promised to run before the page's scripts; move to a
+                // document-start script if a first start ever comes up without the plugins.
+                String helper = PlayProxy.address();
+                if (helper == null) return;
+                v.evaluateJavascript("localStorage.setItem('online_mod_alloha_server'," + JSONObject.quote(helper) + ");"
+                    + "if(!localStorage.getItem('plugins'))localStorage.setItem('plugins',JSON.stringify([{url:"
+                    + JSONObject.quote(PLUGINS) + ",status:1}]));"
+                    // Lampa's default hands HLS to the WebView's own player, which fails on the helper's playlists
+                    // (PIPELINE_ERROR_EXTERNAL_RENDERER_FAILED, emulator, Android 14); hls.js plays them. Only until
+                    // the user picks one in Lampa's player settings.
+                    + "if(!localStorage.getItem('player_hls_method'))localStorage.setItem('player_hls_method','hlsjs');"
+                    // The external player (DDD) by default, as the owner asked: Lampa's own setting changes it.
+                    + "if(!localStorage.getItem('player'))localStorage.setItem('player','android');", null);
+            }
+        });
+        setContentView(web);
+        if (saved != null) web.restoreState(saved);
+        new Thread(() -> { // the helper first: its port goes into Lampa's settings as the page starts
+            Alloha.install(this);
+            Turbo.install(this);
+            // The plugin's /turbo/verify: obrut's human check on the app's own screen.
+            Turbo.checker = check -> runOnUiThread(() -> TurboCheck.open(this, check, null));
+            PlayProxy.start(this);
+            runOnUiThread(() -> {
+                if (web.getUrl() == null) web.loadUrl(LAMPA);
+            });
+        }, "mobile-start").start();
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
+        web.saveState(out);
+    }
+
+    // Back is Lampa's own back: it listens for Escape (keyCode 27).
+    @Override
+    public void onBackPressed() {
+        web.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ESCAPE));
+        web.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ESCAPE));
+    }
+
+    // MainActivity.handleDddPlayerResult → resultPlayer: the position DDD stopped at, as Lampa.Timeline.update.
+    @Override
+    protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (request != PLAYER || result != RESULT_OK || data == null) return;
+        String url = data.getData() == null ? "" : data.getData().toString();
+        List<AndroidJsRows.Item> list = playing;
+        if (list.isEmpty()) return;
+        String hash = list.get(AndroidJsRows.current(list, url)).hash();
+        String t = AndroidJsRows.timeline(hash, data.getLongExtra("position", 0L), data.getLongExtra("duration", 0L));
+        if (t != null) web.evaluateJavascript("Lampa.Timeline.update(" + t + ")", null);
+    }
+
+    // configureDddPlayerIntent(): the link, its title, headers and start, the playlist with titles, files, stills and
+    // each item's subtitles. Another player gets the same intent through Android's chooser.
+    private void play(JSONObject data) {
+        List<AndroidJsRows.Item> list = AndroidJsRows.playlist(data);
+        String url = data.optString("url");
+        int at = AndroidJsRows.current(list, url);
+        AndroidJsRows.Item item = list.get(at);
+        Uri uri = Uri.parse(url);
+        Intent i = new Intent(Intent.ACTION_VIEW).setDataAndType(uri, "video/*");
+        i.putExtra("title", data.optString("title", "LAMPA video"));
+        i.putExtra("return_result", true);
+        i.putExtra("headers", AndroidJsRows.headers(data, ua));
+        if (item.timeMs() > 0) i.putExtra("position", (int) item.timeMs());
+        if (list.size() > 1) {
+            List<Uri> urls = new ArrayList<>();
+            ArrayList<String> titles = new ArrayList<>(), files = new ArrayList<>(), stills = new ArrayList<>();
+            ArrayList<Bundle> subs = new ArrayList<>();
+            for (AndroidJsRows.Item x : list) {
+                Uri u = Uri.parse(x.url());
+                urls.add(u);
+                titles.add(x.title());
+                files.add(u.getLastPathSegment() == null ? "" : u.getLastPathSegment());
+                stills.add(x.thumbnail());
+                Bundle b = new Bundle();
+                if (!x.subUrls().isEmpty()) {
+                    b.putParcelableArray("uris", x.subUrls().stream().map(Uri::parse).toArray(Uri[]::new));
+                    b.putStringArray("names", x.subNames().toArray(new String[0]));
+                }
+                subs.add(b);
+            }
+            i.putExtra("video_list", urls.toArray(new Parcelable[0]));
+            i.putStringArrayListExtra("video_list.name", titles);
+            i.putStringArrayListExtra("video_list.filename", files);
+            i.putStringArrayListExtra("video_list.thumbnail", stills);
+            i.putParcelableArrayListExtra("video_list.subtitles", subs);
+        } else {
+            i.putExtra("filename", uri.getLastPathSegment());
+            i.putExtra("thumbnail", item.thumbnail());
+            if (!item.subUrls().isEmpty()) {
+                i.putExtra("subs", item.subUrls().stream().map(Uri::parse).toArray(Uri[]::new));
+                i.putExtra("subs.name", item.subNames().toArray(new String[0]));
+            }
+        }
+        List<String> found = new ArrayList<>();
+        for (ResolveInfo r : getPackageManager().queryIntentActivities(i, 0)) found.add(r.activityInfo.packageName);
+        List<String> players = DddExtras.players(found);
+        if (players.isEmpty()) {
+            Toast.makeText(this, "No player", Toast.LENGTH_LONG).show();
+            return;
+        }
+        playing = list;
+        if (DddExtras.ddd(players.get(0))) startActivityForResult(i.setPackage(players.get(0)), PLAYER);
+        else startActivityForResult(Intent.createChooser(i, null), PLAYER);
+    }
+
+    private void open(Intent i) {
+        try {
+            startActivity(i);
+        } catch (ActivityNotFoundException e) {
+            Toast.makeText(this, "No app for " + i.getData(), Toast.LENGTH_LONG).show();
+        }
+    }
+
+    // httpReq(): the request as Lampa describes it (url, type or method, headers, post_data, timeout, returnHeaders,
+    // dataType/bodyEncoding base64), sent by the app; Lampa.Android.httpCall(i, 'complite' | 'error') then asks getResp.
+    private final Map<String, String> answers = new ConcurrentHashMap<>();
+    private static final ExecutorService HTTP = Executors.newCachedThreadPool();
+
+    private void request(String json, int index) {
+        String result;
+        HttpURLConnection c = null;
+        try {
+            JSONObject r = new JSONObject(json);
+            String url = r.optString("url");
+            if (!url.toLowerCase(java.util.Locale.ROOT).startsWith("http")) throw new java.io.IOException("Bad Request");
+            Object post = r.opt("post_data");
+            String encoding = r.optString("bodyEncoding");
+            String body = post == null || post == JSONObject.NULL ? "" : post.toString();
+            String method = r.optString("method", r.optString("type")).trim().toUpperCase(java.util.Locale.ROOT);
+            if (!List.of("GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS").contains(method)) method = body.isEmpty() ? "GET" : "POST";
+            if (method.equals("GET") || method.equals("HEAD")) body = "";
+            c = (HttpURLConnection) new URL(url).openConnection();
+            int timeout = Math.max(1000, r.optInt("timeout", 15000));
+            c.setConnectTimeout(timeout);
+            c.setReadTimeout(timeout);
+            c.setRequestMethod(method);
+            c.setRequestProperty("User-Agent", AndroidJsRows.userAgent(ua));
+            JSONObject h = r.optJSONObject("headers");
+            boolean type = false;
+            for (java.util.Iterator<String> k = h == null ? null : h.keys(); k != null && k.hasNext(); ) {
+                String name = k.next();
+                type |= name.equalsIgnoreCase("Content-Type");
+                c.setRequestProperty(name, h.optString(name));
+            }
+            if (!body.isEmpty() || !encoding.isEmpty()) {
+                if (!type) c.setRequestProperty("Content-Type", !r.optString("contentType").isEmpty() ? r.optString("contentType")
+                    : !encoding.isEmpty() ? "application/octet-stream" : post instanceof JSONObject || body.startsWith("{") ? "application/json"
+                    : "application/x-www-form-urlencoded");
+                c.setDoOutput(true);
+                byte[] bytes = "base64".equalsIgnoreCase(encoding) ? Base64.decode(body, Base64.DEFAULT) : body.getBytes(StandardCharsets.UTF_8);
+                try (OutputStream out = c.getOutputStream()) {
+                    out.write(bytes);
+                }
+            }
+            int code = c.getResponseCode();
+            if (code < 200 || code >= 300) {
+                answers.put(String.valueOf(index), new JSONObject().put("status", code)
+                    .put("message", "request error: Invalid response from server: " + code).toString());
+                result = "error";
+            } else {
+                byte[] bytes;
+                try (InputStream in = c.getInputStream()) {
+                    bytes = Body.read(in, c.getContentLength());
+                }
+                String text = "base64".equalsIgnoreCase(r.optString("dataType")) ? Base64.encodeToString(bytes, Base64.NO_WRAP)
+                    : new String(bytes, StandardCharsets.UTF_8);
+                if (r.optBoolean("returnHeaders", false)) {
+                    JSONObject headers = new JSONObject();
+                    for (Map.Entry<String, List<String>> e : c.getHeaderFields().entrySet()) {
+                        if (e.getKey() == null) continue;
+                        String name = e.getKey().toLowerCase(java.util.Locale.ROOT);
+                        if (name.equals("set-cookie")) headers.put(name, new JSONArray(e.getValue()));
+                        else headers.put(name, String.join(", ", e.getValue()));
+                    }
+                    text = new JSONObject().put("headers", headers).put("currentUrl", c.getURL().toString()).put("body", text).toString();
+                }
+                answers.put(String.valueOf(index), text);
+                result = "complite";
+            }
+        } catch (Exception e) {
+            int code = 0;
+            try {
+                code = c == null ? 400 : c.getResponseCode();
+            } catch (Exception ignored) {
+                // no answer at all
+            }
+            try {
+                answers.put(String.valueOf(index), new JSONObject().put("status", code).put("message", "request error: " + e.getMessage()).toString());
+            } catch (org.json.JSONException ignored) {
+                answers.put(String.valueOf(index), "{}");
+            }
+            result = "error";
+        } finally {
+            if (c != null) c.disconnect();
+        }
+        String done = result;
+        runOnUiThread(() -> web.evaluateJavascript("Lampa.Android.httpCall(" + index + ", '" + done + "')", null));
+    }
+
+    /** AndroidJS of the Lampa app: what Lampa (Lampa.Android) and the owner's plugins call. */
+    private final class Js {
+        // BuildConfig.VERSION_NAME + "-" + VERSION_CODE: Lampa's checkVersion reads the number after the last "-".
+        @JavascriptInterface
+        public String appVersion() {
+            try {
+                android.content.pm.PackageInfo p = getPackageManager().getPackageInfo(getPackageName(), 0);
+                return p.versionName + "-" + p.getLongVersionCode();
+            } catch (Exception e) {
+                return "dev-1000";
+            }
+        }
+
+        @JavascriptInterface
+        public void openPlayer(String link, String json) {
+            JSONObject data;
+            try {
+                data = new JSONObject(json == null || json.isEmpty() ? "{}" : json);
+                if (!data.has("url")) data.put("url", link);
+            } catch (org.json.JSONException e) {
+                data = new JSONObject(Map.of("url", link));
+            }
+            JSONObject d = data;
+            runOnUiThread(() -> play(d));
+        }
+
+        @JavascriptInterface
+        public boolean openTorrentLink(String url, String json) {
+            Intent i = new Intent(Intent.ACTION_VIEW);
+            if (url.regionMatches(true, 0, "magnet", 0, 6)) i.setData(Uri.parse(url));
+            else i.setDataAndType(Uri.parse(url), "application/x-bittorrent").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            i.addCategory(Intent.CATEGORY_BROWSABLE);
+            try {
+                JSONObject d = "\"\"".equals(json) ? new JSONObject() : new JSONObject(json);
+                String title = d.optString("title");
+                if (!title.isEmpty()) i.putExtra("title", title).putExtra("displayName", title).putExtra("forcename", title);
+                if (!d.optString("poster").isEmpty()) i.putExtra("poster", d.optString("poster"));
+                if (!d.optString("media").isEmpty()) i.putExtra("category", d.optString("media"));
+                if (d.optJSONObject("data") != null) i.putExtra("data", d.optJSONObject("data").toString());
+            } catch (org.json.JSONException e) {
+                Log.w(Main.TAG, "openTorrentLink: " + e.getMessage());
+            }
+            runOnUiThread(() -> open(i));
+            return true;
+        }
+
+        @JavascriptInterface
+        public void openBrowser(String url) {
+            runOnUiThread(() -> open(new Intent(Intent.ACTION_VIEW, Uri.parse(url))));
+        }
+
+        @JavascriptInterface
+        public void openYoutube(String id) {
+            runOnUiThread(() -> open(new Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/watch?v=" + id))));
+        }
+
+        @JavascriptInterface
+        public void exit() {
+            runOnUiThread(Mobile.this::finish);
+        }
+
+        @JavascriptInterface
+        public boolean supportsHttpBodyEncoding(String encoding) {
+            return "base64".equalsIgnoreCase(encoding);
+        }
+
+        @JavascriptInterface
+        public void httpReq(String json, int index) {
+            HTTP.execute(() -> request(json, index));
+        }
+
+        @JavascriptInterface
+        public String getResp(String index) {
+            String s = answers.remove(index);
+            return s == null ? "" : s;
+        }
+
+        // The Lampa app's own features (its chosen player, Android TV channels, voice input, ad id): none here. Lampa calls
+        // them after checkVersion, and a missing method would throw in the page.
+        @JavascriptInterface
+        public void clearDefaultPlayer() {
+        }
+
+        @JavascriptInterface
+        public void updateChannel(String where) {
+        }
+
+        @JavascriptInterface
+        public void voiceStart() {
+        }
+
+        @JavascriptInterface
+        public String getAdvertisingId() {
+            return "";
+        }
+    }
+}

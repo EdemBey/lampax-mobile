@@ -1,0 +1,4 @@
+[submodule "lampa-native"]
+	path = lampa-native
+	url = https://github.com/EdemBey/lampa-native.git
+	branch = lampax

@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- LampaX Mobile: Lampa itself in a WebView (so its JavaScript plugins work), with the native app's helper
+     (PlayProxy: Alloha, Turbo) in place of server/. Built by MOBILE=1 app/build.sh from app/src plus mobile/src. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    package="local.lampax.mobile"
+    android:versionCode="1"
+    android:versionName="dev">
+    <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="30" tools:ignore="OldTargetApi,ExpiredTargetSdkVersion" />
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <!-- The players and torrent apps AndroidJS hands videos and magnets to (Android 11 hides other apps without this). -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:mimeType="video/*" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="magnet" />
+        </intent>
+        <package android:name="io.github.edembey.dddplayer" />
+        <package android:name="top.rootu.dddplayer" />
+    </queries>
+    <application
+        android:label="LampaX Mobile"
+        android:icon="@drawable/icon"
+        android:allowBackup="false"
+        android:theme="@android:style/Theme.Material.NoActionBar"
+        android:networkSecurityConfig="@xml/net_mobile">
+        <meta-data android:name="update_repo" android:value="" />
+        <!-- configChanges: a rotation must not reload Lampa. -->
+        <activity android:name="local.lampanative.Mobile" android:exported="true"
+            android:configChanges="keyboard|keyboardHidden|navigation|uiMode|locale|layoutDirection|orientation|screenSize|screenLayout|smallestScreenSize|density">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <!-- Obrut's human check (Turbo), opened by the plugin's /turbo/verify. -->
+        <activity android:name="local.lampanative.TurboCheck" android:exported="false"
+            android:configChanges="keyboard|keyboardHidden|navigation|uiMode|locale|layoutDirection|orientation|screenSize|screenLayout|smallestScreenSize|density" />
+        <service android:name="local.lampanative.PlayService" android:exported="false" />
+    </application>
+</manifest>
