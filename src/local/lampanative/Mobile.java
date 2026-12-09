@@ -110,7 +110,9 @@ public class Mobile extends Activity {
     @Override
     protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
-        if (request != PLAYER || result != RESULT_OK || data == null) return;
+        if (request != PLAYER) return;
+        PlayService.stop(this);
+        if (result != RESULT_OK || data == null) return;
         String url = data.getData() == null ? "" : data.getData().toString();
         List<AndroidJsRows.Item> list = playing;
         if (list.isEmpty()) return;
@@ -170,6 +172,9 @@ public class Mobile extends Activity {
             return;
         }
         playing = list;
+        // Playback.startPlayer: while the player reads through PlayProxy (Alloha, Turbo) this app is in the background,
+        // and Android's cached-app freezer would stop the proxy mid-film; started now, while on screen, stopped on return.
+        if (PlayProxy.owns(url)) PlayService.start(this);
         if (DddExtras.ddd(players.get(0))) startActivityForResult(i.setPackage(players.get(0)), PLAYER);
         else startActivityForResult(Intent.createChooser(i, null), PLAYER);
     }
