@@ -17,6 +17,17 @@ final class AndroidJsRows {
         return webView + " lampa_client";
     }
 
+    // The TorBox plugin's key from evaluateJavascript's answer for localStorage 'torbox_api_key_b64' (a JSON string or
+    // null; the plugin keeps btoa(key)); "": none or not base64.
+    static String torboxKey(String answer) {
+        try {
+            String b64 = new JSONArray("[" + answer + "]").optString(0, "");
+            return new String(java.util.Base64.getDecoder().decode(b64), java.nio.charset.StandardCharsets.ISO_8859_1).trim();
+        } catch (org.json.JSONException | IllegalArgumentException e) {
+            return "";
+        }
+    }
+
     // prepareHeaders(): the item's headers as name, value pairs (DDD's "headers"), Content-Length dropped, the
     // WebView's own agent added when none is given.
     static String[] headers(JSONObject data, String ua) {

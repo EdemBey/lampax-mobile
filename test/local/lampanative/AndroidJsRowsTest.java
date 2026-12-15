@@ -38,4 +38,12 @@ class AndroidJsRowsTest {
         assert AndroidJsRows.timeline("h", 0, 0).equals("{\"hash\":\"h\",\"time\":0,\"duration\":0,\"percent\":100}");
         assert AndroidJsRows.timeline("h", 5_000, 0) == null; // a position without a length tells nothing
     }
+
+    void testTorboxKey() {
+        assert AndroidJsRows.torboxKey("\"YWJjLTEyMw==\"").equals("abc-123"); // btoa('abc-123'), as evaluateJavascript quotes it
+        assert AndroidJsRows.torboxKey("null").isEmpty(); // the field was never set
+        assert AndroidJsRows.torboxKey("\"\"").isEmpty();
+        assert AndroidJsRows.torboxKey("\"not base64!\"").isEmpty();
+        assert AndroidJsRows.torboxKey(null).isEmpty();
+    }
 }

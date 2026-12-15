@@ -372,7 +372,13 @@ public class Mobile extends Activity {
         @JavascriptInterface
         public void openSources(String json) {
             Intent i = new Intent(Mobile.this, Main.class).putExtra("sources", json == null ? "" : json);
-            runOnUiThread(() -> startActivity(i));
+            // The key entered in the TorBox plugin's settings is the list's key: without it the native list had none
+            // (its own Settings → TorBox key is not reachable here) and handed the player magnets.
+            runOnUiThread(() -> web.evaluateJavascript("localStorage.getItem('torbox_api_key_b64')", v -> {
+                TorBoxDirect.install(FilmixPrefs.of(getSharedPreferences("settings", MODE_PRIVATE))); // Main's own store
+                TorBoxDirect.pluginKey(AndroidJsRows.torboxKey(v));
+                startActivity(i);
+            }));
         }
 
         @JavascriptInterface
