@@ -377,7 +377,12 @@ public class Mobile extends Activity {
             runOnUiThread(() -> web.evaluateJavascript("localStorage.getItem('torbox_api_key_b64')", v -> {
                 TorBoxDirect.install(FilmixPrefs.of(getSharedPreferences("settings", MODE_PRIVATE))); // Main's own store
                 TorBoxDirect.pluginKey(AndroidJsRows.torboxKey(v));
-                startActivity(i);
+                // and Lampa's interface language: the list spoke English (the native app's own default)
+                web.evaluateJavascript("localStorage.getItem('language')", l -> {
+                    String lang = "\"ru\"".equals(l) || "\"uk\"".equals(l) || "\"be\"".equals(l) || "null".equals(l) ? "ru" : "en";
+                    getSharedPreferences("settings", MODE_PRIVATE).edit().putString("language", lang).apply();
+                    startActivity(i);
+                });
             }));
         }
 
