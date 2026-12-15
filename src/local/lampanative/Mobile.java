@@ -201,10 +201,19 @@ public class Mobile extends Activity {
             if (!url.toLowerCase(java.util.Locale.ROOT).startsWith("http")) throw new java.io.IOException("Bad Request");
             Object post = r.opt("post_data");
             String encoding = r.optString("bodyEncoding");
-            String body = post == null || post == JSONObject.NULL ? "" : post.toString();
+            // Lampa's Reguest.native sends post_data: false for a GET (its own log: params.post_data ? 'POST' : 'GET'); "false" as a
+            // body made every such request a POST (CDNVideoHub 404, Filmix 501)
+            String body = post == null || post == JSONObject.NULL || Boolean.FALSE.equals(post) || "".equals(post) ? "" : post.toString();
             String method = r.optString("method", r.optString("type")).trim().toUpperCase(java.util.Locale.ROOT);
             if (!List.of("GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS").contains(method)) method = body.isEmpty() ? "GET" : "POST";
             if (method.equals("GET") || method.equals("HEAD")) body = "";
+            String host = Uri.parse(url).getHost();
+            if (host != null && CHROME.matcher(host).find()) {
+                result = chrome(r, url, method, body, encoding, index);
+                String done = result;
+                runOnUiThread(() -> web.evaluateJavascript("Lampa.Android.httpCall(" + index + ", '" + done + "')", null));
+                return;
+            }
             c = (HttpURLConnection) new URL(url).openConnection();
             int timeout = Math.max(1000, r.optInt("timeout", 15000));
             c.setConnectTimeout(timeout);
@@ -273,6 +282,40 @@ public class Mobile extends Activity {
         runOnUiThread(() -> web.evaluateJavascript("Lampa.Android.httpCall(" + index + ", '" + done + "')", null));
     }
 
+    // kinobox and Alloha cut off any handshake but Chromium's ("unexpected end of stream" through HttpURLConnection, emulator
+    // API 36, 2026-12-10: Alloha got no token, 503): those go through the native's ChromeNet, as its Alloha.java asks them.
+    private static final java.util.regex.Pattern CHROME = java.util.regex.Pattern.compile("(^|\\.)(kinobox\\.tv|alloha\\.tv|apbugall\\.org)$");
+
+    private String chrome(JSONObject r, String url, String method, String body, String encoding, int index) throws Exception {
+        Map<String, String> headers = new java.util.LinkedHashMap<>();
+        JSONObject h = r.optJSONObject("headers");
+        for (java.util.Iterator<String> k = h == null ? null : h.keys(); k != null && k.hasNext(); ) {
+            String name = k.next();
+            headers.put(name, h.optString(name));
+        }
+        byte[] bytes = body.isEmpty() && encoding.isEmpty() ? null
+            : "base64".equalsIgnoreCase(encoding) ? Base64.decode(body, Base64.DEFAULT) : body.getBytes(StandardCharsets.UTF_8);
+        try (Upstream u = ChromeNet.open(method, url, headers, bytes, Math.max(1000, r.optInt("timeout", 15000)))) {
+            int code = u.code();
+            if (code < 200 || code >= 300) {
+                answers.put(String.valueOf(index), new JSONObject().put("status", code)
+                    .put("message", "request error: Invalid response from server: " + code).toString());
+                return "error";
+            }
+            byte[] got;
+            try (InputStream in = u.body()) {
+                got = Body.read(in, -1);
+            }
+            String text = "base64".equalsIgnoreCase(r.optString("dataType")) ? Base64.encodeToString(got, Base64.NO_WRAP)
+                : new String(got, StandardCharsets.UTF_8);
+            if (r.optBoolean("returnHeaders", false)) {
+                text = new JSONObject().put("headers", new JSONObject(u.headers())).put("currentUrl", url).put("body", text).toString();
+            }
+            answers.put(String.valueOf(index), text);
+            return "complite";
+        }
+    }
+
     /** AndroidJS of the Lampa app: what Lampa (Lampa.Android) and the owner's plugins call. */
     private final class Js {
         // BuildConfig.VERSION_NAME + "-" + VERSION_CODE: Lampa's checkVersion reads the number after the last "-".
@@ -317,6 +360,14 @@ public class Mobile extends Activity {
             }
             runOnUiThread(() -> open(i));
             return true;
+        }
+
+        // The plugin's Torrents button: the native source list of this episode (the TV's WhereScreen does the same), as a
+        // page over Lampa. The card comes as JSON: id, type, name, original, year, imdb, poster, backdrop, season, episode.
+        @JavascriptInterface
+        public void openSources(String json) {
+            Intent i = new Intent(Mobile.this, Main.class).putExtra("sources", json == null ? "" : json);
+            runOnUiThread(() -> startActivity(i));
         }
 
         @JavascriptInterface

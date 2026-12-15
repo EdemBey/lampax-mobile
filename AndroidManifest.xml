@@ -30,6 +30,10 @@
         android:theme="@android:style/Theme.Material.NoActionBar"
         android:networkSecurityConfig="@xml/net_mobile">
         <meta-data android:name="update_repo" android:value="" />
+        <!-- The native source list (the TV app's screen), for LampaX Mobile's "Torrents" button: Mobile starts it with the
+             card and the episode in an extra and no launch icon of its own. -->
+        <activity android:name="local.lampanative.Main" android:exported="false"
+            android:configChanges="keyboard|keyboardHidden|navigation|uiMode|locale|layoutDirection|orientation|screenSize|screenLayout|smallestScreenSize|density" />
         <!-- configChanges: a rotation must not reload Lampa. -->
         <activity android:name="local.lampanative.Mobile" android:exported="true"
             android:configChanges="keyboard|keyboardHidden|navigation|uiMode|locale|layoutDirection|orientation|screenSize|screenLayout|smallestScreenSize|density">
