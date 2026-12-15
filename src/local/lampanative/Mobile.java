@@ -52,6 +52,8 @@ public class Mobile extends Activity {
     @Override
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
+        // DEBUGGABLE=1 builds: the page in chrome://inspect (Lampa's "Script error." hides a plugin's real message)
+        if ((getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) WebView.setWebContentsDebuggingEnabled(true);
         web = new WebView(this);
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
@@ -76,7 +78,10 @@ public class Mobile extends Activity {
                     // the user picks one in Lampa's player settings.
                     + "if(!localStorage.getItem('player_hls_method'))localStorage.setItem('player_hls_method','hlsjs');"
                     // The external player (DDD) by default, as the owner asked: Lampa's own setting changes it.
-                    + "if(!localStorage.getItem('player'))localStorage.setItem('player','android');", null);
+                    + "if(!localStorage.getItem('player'))localStorage.setItem('player','android');"
+                    // Lampa's «Навигация: сенсор» by default (its own setting, the user can change it): without it a phone turned
+                    // sideways is wider than 1280 px and Lampa takes it for a TV, dropping the phone layout and its bottom bar
+                    + "if(!localStorage.getItem('navigation_type')){localStorage.setItem('navigation_type','touch');localStorage.setItem('is_true_mobile','true');}", null);
             }
         });
         setContentView(web);
