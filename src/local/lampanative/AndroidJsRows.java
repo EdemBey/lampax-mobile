@@ -21,8 +21,11 @@ final class AndroidJsRows {
     // null; the plugin keeps btoa(key)); "": none or not base64.
     static String torboxKey(String answer) {
         try {
-            String b64 = new JSONArray("[" + answer + "]").optString(0, "");
-            return new String(java.util.Base64.getDecoder().decode(b64), java.nio.charset.StandardCharsets.ISO_8859_1).trim();
+            JSONArray a = new JSONArray("[" + answer + "]");
+            // Android's org.json gives "null" for a JSON null (the field never set), which decoded to 3 bytes of junk
+            if (a.isNull(0)) return "";
+            String key = new String(java.util.Base64.getDecoder().decode(a.optString(0, "")), java.nio.charset.StandardCharsets.ISO_8859_1).trim();
+            return key.matches("[A-Za-z0-9._-]+") ? key : ""; // a TorBox key; anything else isn't one
         } catch (org.json.JSONException | IllegalArgumentException e) {
             return "";
         }
