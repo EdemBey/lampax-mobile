@@ -55,6 +55,7 @@ public class Mobile extends Activity {
     @Override
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
+        LegacyTls.install(); // Android 6 to 7.0: Let's Encrypt's root for the app's own requests (as Main does on the TV)
         // DEBUGGABLE=1 builds: the page in chrome://inspect (Lampa's "Script error." hides a plugin's real message)
         if ((getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) WebView.setWebContentsDebuggingEnabled(true);
         web = new WebView(this);
@@ -67,6 +68,24 @@ public class Mobile extends Activity {
         s.setUserAgentString(AndroidJsRows.userAgent(ua));
         web.addJavascriptInterface(new Js(), "AndroidJS");
         web.setWebViewClient(new WebViewClient() {
+            // Android 6 to 7.0: the WebView knows no Let's Encrypt root, and edembey.github.io (the plugins) and many of
+            // the plugins' hosts are signed by it. Proceed only when LegacyTls (the system's roots plus ISRG X1) passes
+            // for this certificate and host, as TurboCheck does; anything else is refused as before.
+            @Override
+            @SuppressLint("WebViewClientOnReceivedSslError") // proceeds only after LegacyTls.webTrusts
+            public void onReceivedSslError(WebView v, android.webkit.SslErrorHandler handler, android.net.http.SslError error) {
+                byte[] der = android.net.http.SslCertificate.saveState(error.getCertificate()).getByteArray("x509-certificate");
+                java.security.cert.X509Certificate site = null;
+                try {
+                    if (der != null) site = (java.security.cert.X509Certificate) java.security.cert.CertificateFactory.getInstance("X.509")
+                        .generateCertificate(new java.io.ByteArrayInputStream(der));
+                } catch (java.security.cert.CertificateException e) {
+                    // refused below
+                }
+                if (LegacyTls.webTrusts(site, Uri.parse(error.getUrl()).getHost())) handler.proceed();
+                else handler.cancel();
+            }
+
             @Override
             public void onPageFinished(WebView v, String url) {
                 if (!updateAsked) checkUpdate(false); // Lampa's language is in localStorage by now
