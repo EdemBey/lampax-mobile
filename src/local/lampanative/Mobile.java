@@ -497,9 +497,14 @@ public class Mobile extends Activity {
                 web.evaluateJavascript("JSON.stringify([localStorage.getItem('torbox_parsers'),localStorage.getItem('torbox_comet')])", sw -> {
                     try {
                         org.json.JSONArray a = new org.json.JSONArray(new org.json.JSONArray("[" + sw + "]").optString(0, "[]"));
-                        android.content.SharedPreferences.Editor e = getSharedPreferences("settings", MODE_PRIVATE).edit();
-                        e.putBoolean(TorBoxDirect.PARSERS_KEY, "on".equals(a.optString(0)));
-                        e.putBoolean(TorBoxDirect.COMET_KEY, !"off".equals(a.optString(1)));
+                        // applied only when the plugin's switch CHANGED since the last hand-over: the Sources screen's own
+                        // «Open parsers» toggle stands otherwise
+                        android.content.SharedPreferences sp = getSharedPreferences("settings", MODE_PRIVATE);
+                        android.content.SharedPreferences.Editor e = sp.edit();
+                        String parsers = String.valueOf(a.optString(0)), comet = String.valueOf(a.optString(1));
+                        if (!parsers.equals(sp.getString("torbox_parsers_plugin_seen", null))) e.putBoolean(TorBoxDirect.PARSERS_KEY, "on".equals(parsers));
+                        if (!comet.equals(sp.getString("torbox_comet_plugin_seen", null))) e.putBoolean(TorBoxDirect.COMET_KEY, !"off".equals(comet));
+                        e.putString("torbox_parsers_plugin_seen", parsers).putString("torbox_comet_plugin_seen", comet);
                         e.apply();
                     } catch (org.json.JSONException | RuntimeException ignored) {
                         // the native defaults stay
