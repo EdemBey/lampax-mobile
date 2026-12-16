@@ -443,7 +443,9 @@ public class Mobile extends Activity {
         public String appVersion() {
             try {
                 android.content.pm.PackageInfo p = getPackageManager().getPackageInfo(getPackageName(), 0);
-                return p.versionName + "-" + p.getLongVersionCode();
+                // getLongVersionCode is Android 9's: on 6-8 (the -legacy APK) it threw and Lampa stopped at its splash
+                @SuppressWarnings("deprecation") long code = android.os.Build.VERSION.SDK_INT < 28 ? p.versionCode : p.getLongVersionCode();
+                return p.versionName + "-" + code;
             } catch (Exception e) {
                 return "dev-1000";
             }
