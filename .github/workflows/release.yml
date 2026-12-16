@@ -21,6 +21,11 @@ jobs:
         with: { distribution: temurin, java-version: 21 }
       - name: Android SDK
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;36.1.0" "platforms;android-36" > /dev/null
+      # Maven Central answers GitHub's runners 429 now and then: the jars check.sh, cronet.sh and desugar.sh fetch are kept
+      - uses: actions/cache@v4
+        with:
+          path: lampa-native/tools/lib
+          key: libs-${{ hashFiles('lampa-native/tools/check.sh', 'lampa-native/tools/cronet.sh', 'lampa-native/tools/desugar.sh') }}
       - run: tools/check.sh # also fetches lampa-native/tools/lib, which build.sh needs
       - name: Build
         env:
