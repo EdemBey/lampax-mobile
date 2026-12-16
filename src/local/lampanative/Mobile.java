@@ -55,7 +55,6 @@ public class Mobile extends Activity {
     @Override
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
-        OldTls.install(); // Android 6.x and 7.0: Let's Encrypt's root, for github.io and the plugins' hosts
         // DEBUGGABLE=1 builds: the page in chrome://inspect (Lampa's "Script error." hides a plugin's real message)
         if ((getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) WebView.setWebContentsDebuggingEnabled(true);
         web = new WebView(this);
@@ -68,11 +67,6 @@ public class Mobile extends Activity {
         s.setUserAgentString(AndroidJsRows.userAgent(ua));
         web.addJavascriptInterface(new Js(), "AndroidJS");
         web.setWebViewClient(new WebViewClient() {
-            @Override
-            public android.webkit.WebResourceResponse shouldInterceptRequest(WebView v, android.webkit.WebResourceRequest r) {
-                return OldTls.NEEDED ? OldTls.fetch(r) : null; // null: the WebView asks itself, as always
-            }
-
             @Override
             public void onPageFinished(WebView v, String url) {
                 if (!updateAsked) checkUpdate(false); // Lampa's language is in localStorage by now
