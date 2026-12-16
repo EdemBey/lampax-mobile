@@ -51,6 +51,19 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with: { name: apk }
       - run: for f in lampax-mobile-*.apk.sha256; do sha256sum -c "$f"; done
-      - run: gh release create "$GITHUB_REF_NAME" lampax-mobile-*.apk* --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes
+      - run: gh release create "$GITHUB_REF_NAME" lampax-mobile-*.apk* --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes --notes "$NOTES"
         env:
+          # which APK to download, above the generated changes
+          NOTES: |
+            ## Какой файл скачать
+
+            | Android | Файл |
+            |---|---|
+            | 14 и новее | `lampax-mobile-${{ github.ref_name }}.apk` |
+            | 9–13 | `lampax-mobile-${{ github.ref_name }}-cronet.apk` |
+            | 6–8 | `lampax-mobile-${{ github.ref_name }}-legacy.apk` |
+
+            Версия Android: Настройки → О телефоне. Не уверен — бери `-cronet`: он ставится на Android 9 и новее.
+            Обновление встаёт поверх прежней версии, настройки сохраняются. Дальше приложение обновляется само.
+            Файлы `.sha256` — контрольные суммы, скачивать не нужно.
           GH_TOKEN: ${{ github.token }}
