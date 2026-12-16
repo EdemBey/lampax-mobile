@@ -243,16 +243,60 @@ public class Mobile extends Activity {
         List<String> found = new ArrayList<>();
         for (ResolveInfo r : getPackageManager().queryIntentActivities(i, 0)) found.add(r.activityInfo.packageName);
         List<String> players = DddExtras.players(found);
-        if (players.isEmpty()) {
-            Toast.makeText(this, "No player", Toast.LENGTH_LONG).show();
+        // No DDD: offer DDD Player Plus from its releases (the TV app's "Install DDD Player Plus"), or the other player
+        if (players.isEmpty() || !DddExtras.ddd(players.get(0))) {
+            askDdd(i, list, url, !players.isEmpty());
             return;
         }
+        launch(i, list, url, players.get(0));
+    }
+
+    private void launch(Intent i, List<AndroidJsRows.Item> list, String url, String player) {
         playing = list;
         // Playback.startPlayer: while the player reads through PlayProxy (Alloha, Turbo) this app is in the background,
         // and Android's cached-app freezer would stop the proxy mid-film; started now, while on screen, stopped on return.
         if (PlayProxy.owns(url)) PlayService.start(this);
-        if (DddExtras.ddd(players.get(0))) startActivityForResult(i.setPackage(players.get(0)), PLAYER);
+        if (player != null) startActivityForResult(i.setPackage(player), PLAYER);
         else startActivityForResult(Intent.createChooser(i, null), PLAYER);
+    }
+
+    private void askDdd(Intent i, List<AndroidJsRows.Item> list, String url, boolean other) {
+        web.evaluateJavascript("localStorage.getItem('language')", l -> {
+            boolean ru = "\"ru\"".equals(l) || "\"uk\"".equals(l) || "\"be\"".equals(l) || "null".equals(l);
+            if (isFinishing() || isDestroyed()) return;
+            AlertDialog.Builder b = new AlertDialog.Builder(this)
+                .setTitle(ru ? "DDD Player Plus не установлен" : "DDD Player Plus isn't installed")
+                .setMessage(ru ? "В нём качество, серии подряд и запоминание места просмотра. Другой плеер просто покажет видео."
+                    : "It has quality switching, the episodes in a row and the place you stopped at. Another player only shows the video.")
+                .setPositiveButton(ru ? "Установить" : "Install", (d, w) -> installDdd(ru))
+                .setNeutralButton(ru ? "Отмена" : "Cancel", null);
+            if (other) b.setNegativeButton(ru ? "Другим плеером" : "Another player", (d, w) -> launch(i, list, url, null));
+            b.show();
+        });
+    }
+
+    // Updater.installPlayer's way: its latest release from GitHub, downloaded, checked and handed to the installer
+    private void installDdd(boolean ru) {
+        if (!Updater.canInstall(this)) {
+            Updater.allow(this);
+            return;
+        }
+        Toast.makeText(this, ru ? "Скачиваю DDD Player Plus…" : "Downloading DDD Player Plus…", Toast.LENGTH_SHORT).show();
+        HTTP.execute(() -> {
+            String why;
+            try {
+                Net.Answer a = Net.send(Net.open(Update.api(Update.PLAYER_REPO), 15000), null, null);
+                if (a.code() != 200) throw new java.io.IOException("HTTP " + a.code());
+                Update.Release r = Update.player(a.body());
+                why = r == null ? (ru ? "Нет релиза DDD Player Plus для скачивания" : "No DDD Player Plus release to download")
+                    : Updater.fetch(this, r, null, this::isDestroyed);
+            } catch (java.io.IOException | RuntimeException e) {
+                Log.w(Main.TAG, "ddd: " + e.getMessage());
+                why = ru ? "Не удалось скачать DDD Player Plus" : "Couldn't download DDD Player Plus";
+            }
+            String say = why;
+            if (say != null) runOnUiThread(() -> Toast.makeText(this, say, Toast.LENGTH_LONG).show());
+        });
     }
 
     private void open(Intent i) {
