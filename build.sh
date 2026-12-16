@@ -3,6 +3,7 @@
 # own classes (src/) on top of the TV app's (the lampa-native submodule: PlayProxy, Alloha, Turbo… are shared).
 # CRONET=1: Cronet inside (lampa-native/tools/cronet.sh), for Android 9 to 13, whose system has no Chromium network
 #           stack: Alloha's CDN cuts off any other handshake. Written to build/lampax-mobile-cronet.apk.
+# UPDATE_REPO=owner/name: the releases the app updates itself from (manifest meta-data update_repo); none: it never asks.
 # DEBUGGABLE=1: for the emulator. KEYSTORE, KS_PASS, KEY_ALIAS: release signing; else the local debug key.
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -25,14 +26,21 @@ if [ "${CRONET:-}" = 1 ]; then
     OUT=lampax-mobile-cronet
 fi
 
+UPDATE_REPO=${UPDATE_REPO:-}
+if [ -n "$UPDATE_REPO" ] && [[ ! $UPDATE_REPO =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]]; then
+    echo "UPDATE_REPO must be owner/name" >&2
+    exit 1
+fi
+
 rm -rf build && mkdir -p build/classes build/res
+sed -e "s|android:name=\"update_repo\" android:value=\"\"|android:name=\"update_repo\" android:value=\"$UPDATE_REPO\"|" AndroidManifest.xml > build/AndroidManifest.xml
 cp -R "$N/app/res/." build/res/ # the TV app's drawables (icon) and its network config, which TurboCheck's screen uses
 cp -R res/. build/res/
 DEBUG=()
 if [ "${DEBUGGABLE:-}" = 1 ]; then DEBUG=(--debug-mode); fi
 at=$(git log -1 --format=%ct 2>/dev/null || date +%s)
 "$BT/aapt2" compile --dir build/res -o build/res.zip
-"$BT/aapt2" link -o build/unsigned.apk -I "$JAR" --manifest AndroidManifest.xml -R build/res.zip \
+"$BT/aapt2" link -o build/unsigned.apk -I "$JAR" --manifest build/AndroidManifest.xml -R build/res.zip \
     --target-sdk-version 30 --replace-version --version-code $(((at - 1577836800) / 60)) \
     --version-name "$(git describe --tags --always 2>/dev/null || echo dev)" ${DEBUG[@]+"${DEBUG[@]}"}
 javac -encoding UTF-8 --release 21 -nowarn -classpath "$CP" -d build/classes "${SRC[@]}"

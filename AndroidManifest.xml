@@ -45,6 +45,8 @@
         <!-- Obrut's human check (Turbo), opened by the plugin's /turbo/verify. -->
         <activity android:name="local.lampanative.TurboCheck" android:exported="false"
             android:configChanges="keyboard|keyboardHidden|navigation|uiMode|locale|layoutDirection|orientation|screenSize|screenLayout|smallestScreenSize|density" />
+        <!-- The installer's answers to the auto-update (Updater.Status): sent by the system to this class only. -->
+        <receiver android:name="local.lampanative.Updater$Status" android:exported="false" />
         <service android:name="local.lampanative.PlayService" android:exported="false" />
     </application>
 </manifest>

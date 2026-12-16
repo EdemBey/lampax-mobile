@@ -2,11 +2,13 @@ package local.lampanative;
 
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.pm.ResolveInfo;
 import android.graphics.Bitmap;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Parcelable;
 import android.util.Base64;
@@ -45,6 +47,7 @@ public class Mobile extends Activity {
     private static final int PLAYER = 1;
     private WebView web;
     private String ua;
+    private boolean updateAsked; // once an opening of the app
     // The hand-over DDD plays (runPlayer's state): its items' timeline hashes, for the answer.
     private List<AndroidJsRows.Item> playing = List.of();
 
@@ -64,6 +67,12 @@ public class Mobile extends Activity {
         s.setUserAgentString(AndroidJsRows.userAgent(ua));
         web.addJavascriptInterface(new Js(), "AndroidJS");
         web.setWebViewClient(new WebViewClient() {
+            @Override
+            public void onPageFinished(WebView v, String url) {
+                if (!updateAsked) checkUpdate(); // Lampa's language is in localStorage by now
+                updateAsked = true;
+            }
+
             @Override
             public void onPageStarted(WebView v, String url, Bitmap icon) {
                 // shortcut: set at page start, which is not promised to run before the page's scripts; move to a
@@ -96,6 +105,57 @@ public class Mobile extends Activity {
                 if (web.getUrl() == null) web.loadUrl(LAMPA);
             });
         }, "mobile-start").start();
+    }
+
+    // Auto-update from the build's UPDATE_REPO releases (none: a build made by hand, nothing asked), at most every few hours.
+    private void checkUpdate() {
+        String repo = Main.meta(this, "update_repo");
+        android.content.SharedPreferences p = getSharedPreferences("settings", MODE_PRIVATE);
+        long now = System.currentTimeMillis();
+        if (repo.isEmpty() || !Update.due(now, p.getLong("update_at", 0))) return;
+        p.edit().putLong("update_at", now).apply();
+        HTTP.execute(() -> {
+            try {
+                Net.Answer a = Net.send(Net.open(Update.api(repo), 15000), null, null);
+                if (a.code() != 200) return;
+                Update.Release r = Update.parse(a.body(), Build.VERSION.SDK_INT);
+                Updater.Own own = Updater.own(this);
+                if (r != null && Update.newerOrUnknown(r.tag(), own.version())) runOnUiThread(() -> offer(r, own));
+            } catch (java.io.IOException | RuntimeException e) {
+                Log.w(Main.TAG, "update check: " + e.getMessage());
+            }
+        });
+    }
+
+    private void offer(Update.Release r, Updater.Own own) {
+        web.evaluateJavascript("localStorage.getItem('language')", l -> {
+            boolean ru = "\"ru\"".equals(l) || "\"uk\"".equals(l) || "\"be\"".equals(l) || "null".equals(l);
+            Lang.code = ru ? "ru" : "en";
+            if (isFinishing() || isDestroyed()) return;
+            new AlertDialog.Builder(this)
+                .setTitle(ru ? "Доступно обновление " + r.tag() : "Update " + r.tag() + " is available")
+                .setPositiveButton(ru ? "Обновить" : "Update", (d, w) -> install(r, own))
+                .setNegativeButton(ru ? "Позже" : "Later", null).show();
+        });
+    }
+
+    private void install(Update.Release r, Updater.Own own) {
+        if (!Updater.canInstall(this)) {
+            Updater.allow(this); // Android's switch; the next «Обновить» carries on
+            return;
+        }
+        Toast.makeText(this, Lang.t("Downloading…"), Toast.LENGTH_SHORT).show();
+        HTTP.execute(() -> {
+            String why;
+            try {
+                why = Updater.fetch(this, r, own, this::isDestroyed);
+            } catch (RuntimeException e) {
+                Log.w(Main.TAG, "update: " + e.getMessage());
+                why = Lang.t("Couldn't install the update. Try again later.");
+            }
+            String say = why;
+            if (say != null) runOnUiThread(() -> Toast.makeText(this, say, Toast.LENGTH_LONG).show());
+        });
     }
 
     @Override
