@@ -141,7 +141,8 @@ public class Mobile extends Activity {
 
     private void install(Update.Release r, Updater.Own own) {
         if (!Updater.canInstall(this)) {
-            Updater.allow(this); // Android's switch; the next «Обновить» carries on
+            Updater.allow(this); // Android's switch; asked again at the next start, not 4 h later
+            getSharedPreferences("settings", MODE_PRIVATE).edit().remove("update_at").apply();
             return;
         }
         Toast.makeText(this, Lang.t("Downloading…"), Toast.LENGTH_SHORT).show();
