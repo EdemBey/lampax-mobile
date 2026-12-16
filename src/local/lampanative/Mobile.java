@@ -69,7 +69,7 @@ public class Mobile extends Activity {
         web.setWebViewClient(new WebViewClient() {
             @Override
             public void onPageFinished(WebView v, String url) {
-                if (!updateAsked) checkUpdate(); // Lampa's language is in localStorage by now
+                if (!updateAsked) checkUpdate(false); // Lampa's language is in localStorage by now
                 updateAsked = true;
             }
 
@@ -107,24 +107,35 @@ public class Mobile extends Activity {
         }, "mobile-start").start();
     }
 
-    // Auto-update from the build's UPDATE_REPO releases (none: a build made by hand, nothing asked), at most every few hours.
-    private void checkUpdate() {
+    // Auto-update from the build's UPDATE_REPO releases (none: a build made by hand, nothing asked): at every start, and
+    // by hand from Settings → LampaX Mobile («Проверить обновление»), which also says when there is none
+    private void checkUpdate(boolean byHand) {
         String repo = Main.meta(this, "update_repo");
-        android.content.SharedPreferences p = getSharedPreferences("settings", MODE_PRIVATE);
-        long now = System.currentTimeMillis();
-        if (repo.isEmpty() || !Update.due(now, p.getLong("update_at", 0))) return;
-        p.edit().putLong("update_at", now).apply();
+        if (repo.isEmpty()) {
+            if (byHand) say("Эта сборка сделана вручную и не обновляется отсюда", "This build was made by hand and isn't updated from here");
+            return;
+        }
         HTTP.execute(() -> {
             try {
                 Net.Answer a = Net.send(Net.open(Update.api(repo), 15000), null, null);
-                if (a.code() != 200) return;
+                if (a.code() != 200) throw new java.io.IOException("HTTP " + a.code());
                 Update.Release r = Update.parse(a.body(), Build.VERSION.SDK_INT);
                 Updater.Own own = Updater.own(this);
                 if (r != null && Update.newerOrUnknown(r.tag(), own.version())) runOnUiThread(() -> offer(r, own));
+                else if (byHand) say("Обновлений нет: у вас " + own.version(), "No update: this is " + own.version());
             } catch (java.io.IOException | RuntimeException e) {
                 Log.w(Main.TAG, "update check: " + e.getMessage());
+                if (byHand) say("Не удалось проверить обновление", "Couldn't check for an update");
             }
         });
+    }
+
+    // A Toast in Lampa's language (Russian unless it is set to another)
+    private void say(String ru, String en) {
+        runOnUiThread(() -> web.evaluateJavascript("localStorage.getItem('language')", l -> {
+            boolean r = "\"ru\"".equals(l) || "\"uk\"".equals(l) || "\"be\"".equals(l) || "null".equals(l);
+            Toast.makeText(this, r ? ru : en, Toast.LENGTH_LONG).show();
+        }));
     }
 
     private void offer(Update.Release r, Updater.Own own) {
@@ -141,8 +152,7 @@ public class Mobile extends Activity {
 
     private void install(Update.Release r, Updater.Own own) {
         if (!Updater.canInstall(this)) {
-            Updater.allow(this); // Android's switch; asked again at the next start, not 4 h later
-            getSharedPreferences("settings", MODE_PRIVATE).edit().remove("update_at").apply();
+            Updater.allow(this); // Android's switch; asked again at the next start
             return;
         }
         Toast.makeText(this, Lang.t("Downloading…"), Toast.LENGTH_SHORT).show();
@@ -445,6 +455,17 @@ public class Mobile extends Activity {
                     startActivity(i);
                 });
             }));
+        }
+
+        // Settings → LampaX Mobile (mobile_ui.js): the app's version and «Проверить обновление»
+        @JavascriptInterface
+        public String appVersion() {
+            return Updater.own(Mobile.this).version();
+        }
+
+        @JavascriptInterface
+        public void checkUpdate() {
+            Mobile.this.checkUpdate(true);
         }
 
         @JavascriptInterface
