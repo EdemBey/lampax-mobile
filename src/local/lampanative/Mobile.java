@@ -492,6 +492,19 @@ public class Mobile extends Activity {
             runOnUiThread(() -> web.evaluateJavascript("localStorage.getItem('torbox_api_key_b64')", v -> {
                 TorBoxDirect.install(FilmixPrefs.of(getSharedPreferences("settings", MODE_PRIVATE))); // Main's own store
                 TorBoxDirect.pluginKey(AndroidJsRows.torboxKey(v));
+                // the plugin's «Торрент-парсеры» (MaxVol, Jacred) and «Comet» switches ('on'/'off'): the native list has
+                // the same two settings, unreachable here, so the plugin's choice is its choice
+                web.evaluateJavascript("JSON.stringify([localStorage.getItem('torbox_parsers'),localStorage.getItem('torbox_comet')])", sw -> {
+                    try {
+                        org.json.JSONArray a = new org.json.JSONArray(new org.json.JSONArray("[" + sw + "]").optString(0, "[]"));
+                        android.content.SharedPreferences.Editor e = getSharedPreferences("settings", MODE_PRIVATE).edit();
+                        e.putBoolean(TorBoxDirect.PARSERS_KEY, "on".equals(a.optString(0)));
+                        e.putBoolean(TorBoxDirect.COMET_KEY, !"off".equals(a.optString(1)));
+                        e.apply();
+                    } catch (org.json.JSONException | RuntimeException ignored) {
+                        // the native defaults stay
+                    }
+                });
                 // and Lampa's interface language: the list spoke English (the native app's own default)
                 web.evaluateJavascript("localStorage.getItem('language')", l -> {
                     String lang = "\"ru\"".equals(l) || "\"uk\"".equals(l) || "\"be\"".equals(l) || "null".equals(l) ? "ru" : "en";
