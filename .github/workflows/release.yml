@@ -1,4 +1,4 @@
-# A tag v* on a commit that is on main builds the APKs (plain, and with Cronet inside for Android 9 to 13) signed with the
+# A tag v* on a commit that is on main builds the APKs (plain, with Cronet inside for Android 9 to 13, and legacy for Android 6 to 8) signed with the
 # release key (secrets KEYSTORE_BASE64, KS_PASS, KEY_ALIAS) and publishes them as the tag's GitHub release, which the app's
 # auto-update (UPDATE_REPO) offers. No key, no release: a key made per run would stop every update installing. The build has
 # the secrets and can only read; the publish can write and has no secrets.
@@ -34,9 +34,11 @@ jobs:
           KEYSTORE="$RUNNER_TEMP/release.jks" ./build.sh
           cp build/lampax-mobile.apk "lampax-mobile-$GITHUB_REF_NAME.apk"
           KEYSTORE="$RUNNER_TEMP/release.jks" CRONET=1 ./build.sh
-          rm "$RUNNER_TEMP/release.jks"
           cp build/lampax-mobile-cronet.apk "lampax-mobile-$GITHUB_REF_NAME-cronet.apk"
-          for f in lampax-mobile-"$GITHUB_REF_NAME"{,-cronet}.apk; do sha256sum "$f" > "$f.sha256"; done
+          KEYSTORE="$RUNNER_TEMP/release.jks" LEGACY=1 ./build.sh
+          rm "$RUNNER_TEMP/release.jks"
+          cp build/lampax-mobile-legacy.apk "lampax-mobile-$GITHUB_REF_NAME-legacy.apk"
+          for f in lampax-mobile-"$GITHUB_REF_NAME"{,-cronet,-legacy}.apk; do sha256sum "$f" > "$f.sha256"; done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: apk, path: lampax-mobile-*.apk*, if-no-files-found: error }
   publish:
