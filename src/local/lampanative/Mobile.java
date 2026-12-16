@@ -457,12 +457,7 @@ public class Mobile extends Activity {
             }));
         }
 
-        // Settings → LampaX Mobile (mobile_ui.js): the app's version and «Проверить обновление»
-        @JavascriptInterface
-        public String appVersion() {
-            return Updater.own(Mobile.this).version();
-        }
-
+        // Settings → LampaX Mobile (mobile_ui.js): «Проверить обновление» (its version: appVersion above)
         @JavascriptInterface
         public void checkUpdate() {
             Mobile.this.checkUpdate(true);
