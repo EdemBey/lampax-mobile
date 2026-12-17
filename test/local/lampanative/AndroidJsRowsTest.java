@@ -39,6 +39,30 @@ class AndroidJsRowsTest {
         assert AndroidJsRows.timeline("h", 5_000, 0) == null; // a position without a length tells nothing
     }
 
+    // The poster DDD gets for a torrent from web Lampa: TMDB card poster_path, then the config's poster, then thumbnail.
+    void testPoster() throws Exception {
+        assert AndroidJsRows.poster(new JSONObject("{\"card\":{\"poster_path\":\"/p.jpg\"},\"poster\":\"https://img/b.jpg\"}"))
+            .equals("https://image.tmdb.org/t/p/w300/p.jpg");
+        assert AndroidJsRows.poster(new JSONObject("{\"card\":{\"poster_path\":\"https://cdn/p.jpg\"}}"))
+            .equals("https://cdn/p.jpg");
+        assert AndroidJsRows.poster(new JSONObject("{\"poster\":\"https://img/b.jpg\"}")).equals("https://img/b.jpg");
+        assert AndroidJsRows.poster(new JSONObject("{\"card\":{\"poster\":\"https://cdn/c.jpg\"}}"))
+            .equals("https://cdn/c.jpg");
+        assert AndroidJsRows.poster(new JSONObject("{\"thumbnail\":\"https://img/t.jpg\"}")).equals("https://img/t.jpg");
+        assert AndroidJsRows.poster(new JSONObject("{}")).isEmpty();
+    }
+
+    // The title DDD shows for a video from web Lampa: card's film name and S/E when the plugin knows them.
+    void testTitle() throws Exception {
+        assert AndroidJsRows.title(new JSONObject("{\"title\":\"File.mkv\",\"card\":{\"title\":\"Film\"}}")).equals("Film");
+        assert AndroidJsRows.title(new JSONObject("{\"title\":\"File.mkv\",\"card\":{\"name\":\"Show\"},\"season\":3,\"episode\":3}"))
+            .equals("Show · S3 E3");
+        assert AndroidJsRows.title(new JSONObject("{\"title\":\"File.mkv\",\"card\":{\"original_title\":\"Original\"}}"))
+            .equals("Original");
+        assert AndroidJsRows.title(new JSONObject("{\"title\":\"File.mkv\"}")).equals("File.mkv");
+        assert AndroidJsRows.title(new JSONObject("{}")).isEmpty();
+    }
+
     void testTorboxKey() {
         assert AndroidJsRows.torboxKey("\"YWJjLTEyMw==\"").equals("abc-123"); // btoa('abc-123'), as evaluateJavascript quotes it
         assert AndroidJsRows.torboxKey("null").isEmpty(); // the field was never set

@@ -223,9 +223,11 @@ public class Mobile extends Activity {
         String url = data.optString("url");
         int at = AndroidJsRows.current(list, url);
         AndroidJsRows.Item item = list.get(at);
+        String poster = AndroidJsRows.poster(data);
+        String title = AndroidJsRows.title(data);
         Uri uri = Uri.parse(url);
         Intent i = new Intent(Intent.ACTION_VIEW).setDataAndType(uri, "video/*");
-        i.putExtra("title", data.optString("title", "LAMPA video"));
+        i.putExtra("title", title.isEmpty() ? data.optString("title", "LAMPA video") : title);
         i.putExtra("return_result", true);
         i.putExtra("headers", AndroidJsRows.headers(data, ua));
         if (item.timeMs() > 0) i.putExtra("position", (int) item.timeMs());
@@ -238,7 +240,7 @@ public class Mobile extends Activity {
                 urls.add(u);
                 titles.add(x.title());
                 files.add(u.getLastPathSegment() == null ? "" : u.getLastPathSegment());
-                stills.add(x.thumbnail());
+                stills.add(x.thumbnail().isEmpty() ? poster : x.thumbnail());
                 Bundle b = new Bundle();
                 if (!x.subUrls().isEmpty()) {
                     b.putParcelableArray("uris", x.subUrls().stream().map(Uri::parse).toArray(Uri[]::new));
@@ -253,7 +255,7 @@ public class Mobile extends Activity {
             i.putParcelableArrayListExtra("video_list.subtitles", subs);
         } else {
             i.putExtra("filename", uri.getLastPathSegment());
-            i.putExtra("thumbnail", item.thumbnail());
+            i.putExtra("thumbnail", item.thumbnail().isEmpty() ? poster : item.thumbnail());
             if (!item.subUrls().isEmpty()) {
                 i.putExtra("subs", item.subUrls().stream().map(Uri::parse).toArray(Uri[]::new));
                 i.putExtra("subs.name", item.subNames().toArray(new String[0]));
@@ -493,7 +495,8 @@ public class Mobile extends Activity {
                 JSONObject d = "\"\"".equals(json) ? new JSONObject() : new JSONObject(json);
                 String title = d.optString("title");
                 if (!title.isEmpty()) i.putExtra("title", title).putExtra("displayName", title).putExtra("forcename", title);
-                if (!d.optString("poster").isEmpty()) i.putExtra("poster", d.optString("poster"));
+                String poster = d.optString("poster");
+                if (!poster.isEmpty()) i.putExtra("thumbnail", poster).putExtra("poster", poster);
                 if (!d.optString("media").isEmpty()) i.putExtra("category", d.optString("media"));
                 if (d.optJSONObject("data") != null) i.putExtra("data", d.optJSONObject("data").toString());
             } catch (org.json.JSONException e) {

@@ -56,6 +56,43 @@ final class AndroidJsRows {
     /** One video of the hand-over: its link, title, still, timeline hash, start (ms) and subtitles. */
     record Item(String url, String title, String thumbnail, String hash, long timeMs, List<String> subUrls, List<String> subNames) {}
 
+    // The poster DDD keeps for a torrent opened from web Lampa: the plugin's player config has the film card
+    // (TMDB poster_path) and poster (cardImgBackgroundBlur); its playlist items carry only title and url. "" none.
+    static String poster(JSONObject data) {
+        JSONObject card = data.optJSONObject("card");
+        String path = card == null ? "" : card.optString("poster_path");
+        if (!path.isEmpty()) {
+            if (path.startsWith("http://") || path.startsWith("https://")) return path;
+            return "https://image.tmdb.org/t/p/w300" + (path.startsWith("/") ? path : "/" + path);
+        }
+        String poster = data.optString("poster");
+        if (!poster.isEmpty()) return poster;
+        if (card != null) {
+            String p = card.optString("poster");
+            if (!p.isEmpty()) return p;
+        }
+        return data.optString("thumbnail");
+    }
+
+    // The title DDD shows for a video opened from web Lampa: the plugin's player config title is the torrent's
+    // file name; the clean film/series name is in its card, as the native playlist passes it. "" none.
+    static String title(JSONObject data) {
+        JSONObject card = data.optJSONObject("card");
+        if (card == null) card = data.optJSONObject("movie");
+        String name = "";
+        if (card != null) {
+            name = card.optString("title");
+            if (name.isEmpty()) name = card.optString("name");
+            if (name.isEmpty()) name = card.optString("original_title");
+            if (name.isEmpty()) name = card.optString("original_name");
+        }
+        if (!name.isEmpty()) {
+            int season = data.optInt("season", 0), episode = data.optInt("episode", 0);
+            return season > 0 && episode > 0 ? name + " · S" + season + " E" + episode : name;
+        }
+        return data.optString("title");
+    }
+
     // convertJsonToPlaylist(): the playlist when there is one, else the item itself.
     static List<Item> playlist(JSONObject data) {
         List<Item> out = new ArrayList<>();
