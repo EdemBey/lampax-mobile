@@ -70,4 +70,10 @@ class AndroidJsRowsTest {
         assert AndroidJsRows.torboxKey("\"not base64!\"").isEmpty();
         assert AndroidJsRows.torboxKey(null).isEmpty();
     }
+
+    void testLang() {
+        assert AndroidJsRows.lang("\"uk\"").equals("uk") && AndroidJsRows.lang("\"be\"").equals("be");
+        assert AndroidJsRows.lang("null").equals("ru") && AndroidJsRows.lang("\"ru\"").equals("ru");
+        assert AndroidJsRows.lang("\"en\"").equals("en") && AndroidJsRows.lang("\"pl\"").equals("en");
+    }
 }
