@@ -46,6 +46,7 @@ public class Mobile extends Activity {
     private static final String PLUGINS = "https://edembey.github.io/lampa-torbox/ultra.js";
     private static final int PLAYER = 1;
     private WebView web;
+    private String last; // the page to open again after Android ended the process
     private String ua;
     private boolean updateAsked; // once an opening of the app
     // The hand-over DDD plays (runPlayer's state): its items' timeline hashes, for the answer.
@@ -93,28 +94,14 @@ public class Mobile extends Activity {
                 updateAsked = true;
             }
 
+            // Lampa's own reload («Очистить всё», «Сбросить настройки») clears them: set again before it starts
             @Override
             public void onPageStarted(WebView v, String url, Bitmap icon) {
-                // shortcut: set at page start, which is not promised to run before the page's scripts; move to a
-                // document-start script if a first start ever comes up without the plugins.
-                String helper = PlayProxy.address();
-                if (helper == null) return;
-                v.evaluateJavascript("localStorage.setItem('online_mod_alloha_server'," + JSONObject.quote(helper) + ");"
-                    + "if(!localStorage.getItem('plugins'))localStorage.setItem('plugins',JSON.stringify([{url:"
-                    + JSONObject.quote(PLUGINS) + ",status:1}]));"
-                    // Lampa's default hands HLS to the WebView's own player, which fails on the helper's playlists
-                    // (PIPELINE_ERROR_EXTERNAL_RENDERER_FAILED, emulator, Android 14); hls.js plays them. Only until
-                    // the user picks one in Lampa's player settings.
-                    + "if(!localStorage.getItem('player_hls_method'))localStorage.setItem('player_hls_method','hlsjs');"
-                    // The external player (DDD) by default, as the owner asked: Lampa's own setting changes it.
-                    + "if(!localStorage.getItem('player'))localStorage.setItem('player','android');"
-                    // Lampa's «Навигация: сенсор» by default (its own setting, the user can change it): without it a phone turned
-                    // sideways is wider than 1280 px and Lampa takes it for a TV, dropping the phone layout and its bottom bar
-                    + "if(!localStorage.getItem('navigation_type')){localStorage.setItem('navigation_type','touch');localStorage.setItem('is_true_mobile','true');}", null);
+                v.evaluateJavascript(defaults(), null);
             }
         });
         setContentView(web);
-        if (saved != null) web.restoreState(saved);
+        last = saved == null ? null : saved.getString("url");
         new Thread(() -> { // the helper first: its port goes into Lampa's settings as the page starts
             Alloha.install(this);
             Turbo.install(this);
@@ -122,9 +109,38 @@ public class Mobile extends Activity {
             Turbo.checker = check -> runOnUiThread(() -> TurboCheck.open(this, check, null));
             PlayProxy.start(this);
             runOnUiThread(() -> {
-                if (web.getUrl() == null) web.loadUrl(LAMPA);
+                if (!isDestroyed()) seed(last != null && last.startsWith(LAMPA + "/") ? last : LAMPA);
             });
         }, "mobile-start").start();
+    }
+
+    // Lampa reads its settings as its first script runs, so at a start they are written by a page of ours on its own origin,
+    // which then opens it. From onPageStarted alone an old WebView (Android 6 and 7) refused them: it runs that in the page
+    // before (SecurityError), and a new install there had no plugins and no helper.
+    private void seed(String url) {
+        web.loadDataWithBaseURL(LAMPA + "/", "<script>" + defaults() + "location.replace(" + JSONObject.quote(url) + ");</script>",
+            "text/html", "utf-8", null);
+    }
+
+    private String defaults() {
+        String helper = PlayProxy.address();
+        return "(function(){try{"
+            + (helper == null ? "" : "localStorage.setItem('online_mod_alloha_server'," + JSONObject.quote(helper) + ");")
+            // that old WebView: Lampa has written an empty list since the first start, with no plugin ever installed
+            + "var p=localStorage.getItem('plugins');"
+            + "if(!p||p==='[]'&&" + AndroidJsRows.oldWebView(ua) + "&&!localStorage.getItem('lampax_seeded'))localStorage.setItem('plugins',JSON.stringify([{url:"
+            + JSONObject.quote(PLUGINS) + ",status:1}]));"
+            + "localStorage.setItem('lampax_seeded','1');"
+            // Lampa's default hands HLS to the WebView's own player, which fails on the helper's playlists
+            // (PIPELINE_ERROR_EXTERNAL_RENDERER_FAILED, emulator, Android 14); hls.js plays them. Only until
+            // the user picks one in Lampa's player settings.
+            + "if(!localStorage.getItem('player_hls_method'))localStorage.setItem('player_hls_method','hlsjs');"
+            // The external player (DDD) by default, as the owner asked: Lampa's own setting changes it.
+            + "if(!localStorage.getItem('player'))localStorage.setItem('player','android');"
+            // Lampa's «Навигация: сенсор» by default (its own setting, the user can change it): without it a phone turned
+            // sideways is wider than 1280 px and Lampa takes it for a TV, dropping the phone layout and its bottom bar
+            + "if(!localStorage.getItem('navigation_type')){localStorage.setItem('navigation_type','touch');localStorage.setItem('is_true_mobile','true');}"
+            + "}catch(e){}})();";
     }
 
     // Auto-update from the build's UPDATE_REPO releases (none: a build made by hand, nothing asked): at every start, and
@@ -210,7 +226,8 @@ public class Mobile extends Activity {
     @Override
     protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
-        web.saveState(out);
+        String url = web.getUrl();
+        out.putString("url", url != null && url.startsWith(LAMPA + "/?") ? url : last); // not our own page's, before Lampa opens
     }
 
     // Back is Lampa's own back: it listens for Escape (keyCode 27).

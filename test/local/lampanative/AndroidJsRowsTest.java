@@ -76,4 +76,9 @@ class AndroidJsRowsTest {
         assert AndroidJsRows.lang("null").equals("ru") && AndroidJsRows.lang("\"ru\"").equals("ru");
         assert AndroidJsRows.lang("\"en\"").equals("en") && AndroidJsRows.lang("\"pl\"").equals("en");
     }
+
+    void testOldWebView() {
+        assert AndroidJsRows.oldWebView("Mozilla/5.0 (Linux; Android 6.0) Chrome/44.0.2403.117 Mobile") && AndroidJsRows.oldWebView("Chrome/69.0");
+        assert !AndroidJsRows.oldWebView("Chrome/143.0.0.0") && !AndroidJsRows.oldWebView("") && !AndroidJsRows.oldWebView(null);
+    }
 }
