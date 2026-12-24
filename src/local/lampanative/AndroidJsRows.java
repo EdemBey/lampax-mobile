@@ -149,4 +149,10 @@ final class AndroidJsRows {
             default -> "en";
         };
     }
+
+    // A WebView whose onPageStarted runs in the page before (Chromium until about 74).
+    static boolean oldWebView(String ua) {
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("Chrome/(\\d{1,4})").matcher(ua == null ? "" : ua);
+        return m.find() && Integer.parseInt(m.group(1)) < 74;
+    }
 }
