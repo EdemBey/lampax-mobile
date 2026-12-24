@@ -88,6 +88,7 @@ public class Mobile extends Activity {
 
             @Override
             public void onPageFinished(WebView v, String url) {
+                withLang(() -> { });
                 if (!updateAsked) checkUpdate(false); // Lampa's language is in localStorage by now
                 updateAsked = true;
             }
@@ -131,7 +132,8 @@ public class Mobile extends Activity {
     private void checkUpdate(boolean byHand) {
         String repo = Main.meta(this, "update_repo");
         if (repo.isEmpty()) {
-            if (byHand) say("Эта сборка сделана вручную и не обновляется отсюда", "This build was made by hand and isn't updated from here");
+            if (byHand) say("Эта сборка сделана вручную и не обновляется отсюда", "This build was made by hand and isn't updated from here",
+                "Цю збірку зроблено вручну, вона не оновлюється звідси", "Гэтая зборка зроблена ўручную і не абнаўляецца адсюль");
             return;
         }
         HTTP.execute(() -> {
@@ -141,31 +143,48 @@ public class Mobile extends Activity {
                 Update.Release r = Update.parse(a.body(), Build.VERSION.SDK_INT);
                 Updater.Own own = Updater.own(this);
                 if (r != null && Update.newerOrUnknown(r.tag(), own.version())) runOnUiThread(() -> offer(r, own));
-                else if (byHand) say("Обновлений нет: у вас " + own.version(), "No update: this is " + own.version());
+                else if (byHand) say("Обновлений нет: у вас " + own.version(), "No update: this is " + own.version(),
+                    "Оновлень немає: у вас " + own.version(), "Абнаўленняў няма: у вас " + own.version());
             } catch (java.io.IOException | RuntimeException e) {
                 Log.w(Main.TAG, "update check: " + e.getMessage());
-                if (byHand) say("Не удалось проверить обновление", "Couldn't check for an update");
+                if (byHand) say("Не удалось проверить обновление", "Couldn't check for an update",
+                    "Не вдалося перевірити оновлення", "Не ўдалося праверыць абнаўленне");
             }
         });
     }
 
-    // A Toast in Lampa's language (Russian unless it is set to another)
-    private void say(String ru, String en) {
+    // Lampa's interface language, as the shared code's Lang keeps it (its own texts are in the four of them)
+    private void withLang(Runnable then) {
         runOnUiThread(() -> web.evaluateJavascript("localStorage.getItem('language')", l -> {
-            boolean r = "\"ru\"".equals(l) || "\"uk\"".equals(l) || "\"be\"".equals(l) || "null".equals(l);
-            Toast.makeText(this, r ? ru : en, Toast.LENGTH_LONG).show();
+            Lang.code = AndroidJsRows.lang(l);
+            // the native pages (Turbo's check, the installer's answer, the list) start with it
+            getSharedPreferences("settings", MODE_PRIVATE).edit().putString("language", Lang.code).apply();
+            then.run();
         }));
     }
 
+    private static String text(String ru, String en, String uk, String be) {
+        return switch (Lang.code) {
+            case "ru" -> ru;
+            case "uk" -> uk;
+            case "be" -> be;
+            default -> en;
+        };
+    }
+
+    // A Toast in Lampa's language
+    private void say(String ru, String en, String uk, String be) {
+        withLang(() -> Toast.makeText(this, text(ru, en, uk, be), Toast.LENGTH_LONG).show());
+    }
+
     private void offer(Update.Release r, Updater.Own own) {
-        web.evaluateJavascript("localStorage.getItem('language')", l -> {
-            boolean ru = "\"ru\"".equals(l) || "\"uk\"".equals(l) || "\"be\"".equals(l) || "null".equals(l);
-            Lang.code = ru ? "ru" : "en";
+        withLang(() -> {
             if (isFinishing() || isDestroyed()) return;
             new AlertDialog.Builder(this)
-                .setTitle(ru ? "Доступно обновление " + r.tag() : "Update " + r.tag() + " is available")
-                .setPositiveButton(ru ? "Обновить" : "Update", (d, w) -> install(r, own))
-                .setNegativeButton(ru ? "Позже" : "Later", null).show();
+                .setTitle(text("Доступно обновление " + r.tag(), "Update " + r.tag() + " is available",
+                    "Доступне оновлення " + r.tag(), "Даступна абнаўленне " + r.tag()))
+                .setPositiveButton(text("Обновить", "Update", "Оновити", "Абнавіць"), (d, w) -> install(r, own))
+                .setNegativeButton(text("Позже", "Later", "Пізніше", "Пазней"), null).show();
         });
     }
 
@@ -282,38 +301,43 @@ public class Mobile extends Activity {
     }
 
     private void askDdd(Intent i, List<AndroidJsRows.Item> list, String url, boolean other) {
-        web.evaluateJavascript("localStorage.getItem('language')", l -> {
-            boolean ru = "\"ru\"".equals(l) || "\"uk\"".equals(l) || "\"be\"".equals(l) || "null".equals(l);
+        withLang(() -> {
             if (isFinishing() || isDestroyed()) return;
             AlertDialog.Builder b = new AlertDialog.Builder(this)
-                .setTitle(ru ? "DDD Player Plus не установлен" : "DDD Player Plus isn't installed")
-                .setMessage(ru ? "В нём качество, серии подряд и запоминание места просмотра. Другой плеер просто покажет видео."
-                    : "It has quality switching, the episodes in a row and the place you stopped at. Another player only shows the video.")
-                .setPositiveButton(ru ? "Установить" : "Install", (d, w) -> installDdd(ru))
-                .setNeutralButton(ru ? "Отмена" : "Cancel", null);
-            if (other) b.setNegativeButton(ru ? "Другим плеером" : "Another player", (d, w) -> launch(i, list, url, null));
+                .setTitle(text("DDD Player Plus не установлен", "DDD Player Plus isn't installed",
+                    "DDD Player Plus не встановлено", "DDD Player Plus не ўсталяваны"))
+                .setMessage(text("В нём качество, серии подряд и запоминание места просмотра. Другой плеер просто покажет видео.",
+                    "It has quality switching, the episodes in a row and the place you stopped at. Another player only shows the video.",
+                    "У ньому якість, серії поспіль і запам'ятовування місця перегляду. Інший плеєр просто покаже відео.",
+                    "У ім якасць, серыі запар і запамінанне месца прагляду. Іншы плэер проста пакажа відэа."))
+                .setPositiveButton(text("Установить", "Install", "Встановити", "Усталяваць"), (d, w) -> installDdd())
+                .setNeutralButton(text("Отмена", "Cancel", "Скасувати", "Скасаваць"), null);
+            if (other) b.setNegativeButton(text("Другим плеером", "Another player", "Іншим плеєром", "Іншым плэерам"), (d, w) -> launch(i, list, url, null));
             b.show();
         });
     }
 
     // Updater.installPlayer's way: its latest release from GitHub, downloaded, checked and handed to the installer
-    private void installDdd(boolean ru) {
+    private void installDdd() {
         if (!Updater.canInstall(this)) {
             Updater.allow(this);
             return;
         }
-        Toast.makeText(this, ru ? "Скачиваю DDD Player Plus…" : "Downloading DDD Player Plus…", Toast.LENGTH_SHORT).show();
+        Toast.makeText(this, text("Скачиваю DDD Player Plus…", "Downloading DDD Player Plus…",
+            "Завантажую DDD Player Plus…", "Спампоўваю DDD Player Plus…"), Toast.LENGTH_SHORT).show();
         HTTP.execute(() -> {
             String why;
             try {
                 Net.Answer a = Net.send(Net.open(Update.api(Update.PLAYER_REPO), 15000), null, null);
                 if (a.code() != 200) throw new java.io.IOException("HTTP " + a.code());
                 Update.Release r = Update.player(a.body());
-                why = r == null ? (ru ? "Нет релиза DDD Player Plus для скачивания" : "No DDD Player Plus release to download")
+                why = r == null ? text("Нет релиза DDD Player Plus для скачивания", "No DDD Player Plus release to download",
+                        "Немає релізу DDD Player Plus для завантаження", "Няма рэлізу DDD Player Plus для спампоўкі")
                     : Updater.fetch(this, r, null, this::isDestroyed);
             } catch (java.io.IOException | RuntimeException e) {
                 Log.w(Main.TAG, "ddd: " + e.getMessage());
-                why = ru ? "Не удалось скачать DDD Player Plus" : "Couldn't download DDD Player Plus";
+                why = text("Не удалось скачать DDD Player Plus", "Couldn't download DDD Player Plus",
+                    "Не вдалося завантажити DDD Player Plus", "Не ўдалося спампаваць DDD Player Plus");
             }
             String say = why;
             if (say != null) runOnUiThread(() -> Toast.makeText(this, say, Toast.LENGTH_LONG).show());
@@ -324,7 +348,8 @@ public class Mobile extends Activity {
         try {
             startActivity(i);
         } catch (ActivityNotFoundException e) {
-            Toast.makeText(this, "No app for " + i.getData(), Toast.LENGTH_LONG).show();
+            say("Нет приложения для " + i.getData(), "No app for " + i.getData(),
+                "Немає застосунку для " + i.getData(), "Няма праграмы для " + i.getData());
         }
     }
 
@@ -535,11 +560,7 @@ public class Mobile extends Activity {
                     }
                 });
                 // and Lampa's interface language: the list spoke English (the native app's own default)
-                web.evaluateJavascript("localStorage.getItem('language')", l -> {
-                    String lang = "\"ru\"".equals(l) || "\"uk\"".equals(l) || "\"be\"".equals(l) || "null".equals(l) ? "ru" : "en";
-                    getSharedPreferences("settings", MODE_PRIVATE).edit().putString("language", lang).apply();
-                    startActivity(i);
-                });
+                withLang(() -> startActivity(i));
             }));
         }
 

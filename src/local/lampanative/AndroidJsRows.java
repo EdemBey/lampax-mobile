@@ -138,4 +138,15 @@ final class AndroidJsRows {
     private static String num(double d) {
         return d == Math.rint(d) ? String.valueOf((long) d) : String.valueOf(d);
     }
+
+    // Lampa's interface language as evaluateJavascript gives it ("\"uk\"", "null" when never picked: Lampa's own Russian),
+    // among those the app has texts in; English for the rest.
+    static String lang(String js) {
+        return switch (js == null ? "null" : js) {
+            case "null", "\"ru\"" -> "ru";
+            case "\"uk\"" -> "uk";
+            case "\"be\"" -> "be";
+            default -> "en";
+        };
+    }
 }
