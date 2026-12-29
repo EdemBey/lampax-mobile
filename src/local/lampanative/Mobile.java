@@ -154,11 +154,15 @@ public class Mobile extends Activity {
         }
         HTTP.execute(() -> {
             try {
-                Net.Answer a = Net.send(Net.open(Update.api(repo), 15000), null, null);
-                if (a.code() != 200) throw new java.io.IOException("HTTP " + a.code());
-                Update.Release r = Update.parse(a.body(), Build.VERSION.SDK_INT);
                 Updater.Own own = Updater.own(this);
-                if (r != null && Update.newerOrUnknown(r.tag(), own.version())) runOnUiThread(() -> offer(r, own));
+                Update.Release r = null;
+                if (Update.newerOrUnknown(latestTag(repo), own.version())) { // the API, 60 requests an hour per address, only then
+                    Net.Answer a = Net.send(Net.open(Update.api(repo), 15000), null, null);
+                    if (a.code() != 200) throw new java.io.IOException("HTTP " + a.code());
+                    r = Update.parse(a.body(), Build.VERSION.SDK_INT);
+                }
+                Update.Release found = r;
+                if (found != null && Update.newerOrUnknown(found.tag(), own.version())) runOnUiThread(() -> offer(found, own));
                 else if (byHand) say("Обновлений нет: у вас " + own.version(), "No update: this is " + own.version(),
                     "Оновлень немає: у вас " + own.version(), "Абнаўленняў няма: у вас " + own.version());
             } catch (java.io.IOException | RuntimeException e) {
@@ -167,6 +171,20 @@ public class Mobile extends Activity {
                     "Не вдалося перевірити оновлення", "Не ўдалося праверыць абнаўленне");
             }
         });
+    }
+
+    private static String latestTag(String repo) throws java.io.IOException {
+        java.net.HttpURLConnection c = Net.open(LatestTag.page(repo), 15000);
+        try {
+            c.setRequestMethod("HEAD");
+            c.setInstanceFollowRedirects(false);
+            c.setUseCaches(false);
+            int code = c.getResponseCode();
+            if (code < 300 || code >= 400) throw new java.io.IOException("HTTP " + code);
+            return LatestTag.of(c.getHeaderField("Location"));
+        } finally {
+            c.disconnect();
+        }
     }
 
     // Lampa's interface language, as the shared code's Lang keeps it (its own texts are in the four of them)
