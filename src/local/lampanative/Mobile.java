@@ -5,6 +5,7 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.graphics.Bitmap;
 import android.net.Uri;
@@ -51,6 +52,7 @@ public class Mobile extends Activity {
     private boolean updateAsked; // once an opening of the app
     // The hand-over DDD plays (runPlayer's state): its items' timeline hashes, for the answer.
     private List<AndroidJsRows.Item> playing = List.of();
+    private boolean dddPlays;
 
     @SuppressLint("SetJavaScriptEnabled") // Lampa is a JavaScript app
     @Override
@@ -266,12 +268,14 @@ public class Mobile extends Activity {
         List<AndroidJsRows.Item> list = playing;
         if (list.isEmpty()) return;
         String hash = list.get(AndroidJsRows.current(list, url)).hash();
-        String t = AndroidJsRows.timeline(hash, data.getLongExtra("position", 0L), data.getLongExtra("duration", 0L));
+        // No position from DDD means "played to the end"; from another player (VLC has its own extras), nothing at all
+        long none = dddPlays ? 0L : -1L;
+        String t = AndroidJsRows.timeline(hash, data.getLongExtra("position", none), data.getLongExtra("duration", none));
         if (t != null) web.evaluateJavascript("Lampa.Timeline.update(" + t + ")", null);
     }
 
     // configureDddPlayerIntent(): the link, its title, headers and start, the playlist with titles, files, stills and
-    // each item's subtitles. Another player gets the same intent through Android's chooser.
+    // each item's subtitles. Another player gets the same intent.
     private void play(JSONObject data) {
         List<AndroidJsRows.Item> list = AndroidJsRows.playlist(data);
         String url = data.optString("url");
@@ -316,26 +320,49 @@ public class Mobile extends Activity {
             }
         }
         List<String> found = new ArrayList<>();
-        for (ResolveInfo r : getPackageManager().queryIntentActivities(i, 0)) found.add(r.activityInfo.packageName);
+        for (ResolveInfo r : getPackageManager().queryIntentActivities(i, PackageManager.MATCH_DEFAULT_ONLY)) found.add(r.activityInfo.packageName);
         List<String> players = DddExtras.players(found);
+        // The same key as the TV app's "Set as default" (Playback.startPlayer): the native torrent list here plays with it too
+        String chosen = getSharedPreferences("settings", MODE_PRIVATE).getString("player", "");
+        if (players.contains(chosen)) launch(i, list, url, chosen);
         // No DDD: offer DDD Player Plus from its releases (the TV app's "Install DDD Player Plus"), or the other player
-        if (players.isEmpty() || !DddExtras.ddd(players.get(0))) {
-            askDdd(i, list, url, !players.isEmpty());
-            return;
-        }
-        launch(i, list, url, players.get(0));
+        else if (players.isEmpty() || !DddExtras.ddd(players.get(0))) askDdd(i, list, url, players);
+        else if (players.size() == 1) launch(i, list, url, players.get(0));
+        else choose(i, list, url, players);
+    }
+
+    // The player picked plays from now on without asking, until Lampa's «Сбросить плеер по умолчанию» (clearDefaultPlayer).
+    private void choose(Intent i, List<AndroidJsRows.Item> list, String url, List<String> players) {
+        withLang(() -> {
+            if (isFinishing() || isDestroyed()) return;
+            CharSequence[] names = new CharSequence[players.size()];
+            for (int n = 0; n < names.length; n++) names[n] = Playback.label(getPackageManager(), players.get(n));
+            new AlertDialog.Builder(this)
+                .setTitle(text("Выбор плеера", "Player selection", "Вибір плеєра", "Выбар плэера"))
+                .setItems(names, (d, n) -> {
+                    getSharedPreferences("settings", MODE_PRIVATE).edit().putString("player", players.get(n)).apply();
+                    launch(i, list, url, players.get(n));
+                })
+                .show();
+        });
     }
 
     private void launch(Intent i, List<AndroidJsRows.Item> list, String url, String player) {
         playing = list;
+        dddPlays = DddExtras.ddd(player);
         // Playback.startPlayer: while the player reads through PlayProxy (Alloha, Turbo) this app is in the background,
         // and Android's cached-app freezer would stop the proxy mid-film; started now, while on screen, stopped on return.
         if (PlayProxy.owns(url)) PlayService.start(this);
-        if (player != null) startActivityForResult(i.setPackage(player), PLAYER);
-        else startActivityForResult(Intent.createChooser(i, null), PLAYER);
+        try {
+            startActivityForResult(i.setPackage(player), PLAYER);
+        } catch (ActivityNotFoundException | SecurityException e) { // removed while the list was open, or closed to other apps
+            PlayService.on = false; // it stops itself once started: stopService before its startForeground crashes the app
+            getSharedPreferences("settings", MODE_PRIVATE).edit().remove("player").apply(); // asks again next time
+            say("Не удалось открыть плеер", "Couldn't open the player", "Не вдалося відкрити плеєр", "Не ўдалося адкрыць плэер");
+        }
     }
 
-    private void askDdd(Intent i, List<AndroidJsRows.Item> list, String url, boolean other) {
+    private void askDdd(Intent i, List<AndroidJsRows.Item> list, String url, List<String> others) {
         withLang(() -> {
             if (isFinishing() || isDestroyed()) return;
             AlertDialog.Builder b = new AlertDialog.Builder(this)
@@ -347,7 +374,7 @@ public class Mobile extends Activity {
                     "У ім якасць, серыі запар і запамінанне месца прагляду. Іншы плэер проста пакажа відэа."))
                 .setPositiveButton(text("Установить", "Install", "Встановити", "Усталяваць"), (d, w) -> installDdd())
                 .setNeutralButton(text("Отмена", "Cancel", "Скасувати", "Скасаваць"), null);
-            if (other) b.setNegativeButton(text("Другим плеером", "Another player", "Іншим плеєром", "Іншым плэерам"), (d, w) -> launch(i, list, url, null));
+            if (!others.isEmpty()) b.setNegativeButton(text("Другим плеером", "Another player", "Іншим плеєром", "Іншым плэерам"), (d, w) -> choose(i, list, url, others));
             b.show();
         });
     }
@@ -636,12 +663,16 @@ public class Mobile extends Activity {
             return s == null ? "" : s;
         }
 
-        // The Lampa app's own features (its chosen player, Android TV channels, voice input, ad id): none here. Lampa calls
-        // them after checkVersion, and a missing method would throw in the page.
+        // Lampa's Settings → Player → «Сбросить плеер по умолчанию»
         @JavascriptInterface
         public void clearDefaultPlayer() {
+            getSharedPreferences("settings", MODE_PRIVATE).edit().remove("player").apply();
+            say("Выбранный плеер сброшен", "The selected player has been reset",
+                "Вибраний плеєр було скинуто", "Абраны плэер скінуты");
         }
 
+        // The Lampa app's own features (Android TV channels, voice input, ad id): none here. Lampa calls
+        // them after checkVersion, and a missing method would throw in the page.
         @JavascriptInterface
         public void updateChannel(String where) {
         }
