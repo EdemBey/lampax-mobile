@@ -37,6 +37,7 @@ class AndroidJsRowsTest {
         assert AndroidJsRows.timeline("h", 96_000, 100_000).equals("{\"hash\":\"h\",\"time\":0,\"duration\":0,\"percent\":100}");
         assert AndroidJsRows.timeline("h", 0, 0).equals("{\"hash\":\"h\",\"time\":0,\"duration\":0,\"percent\":100}");
         assert AndroidJsRows.timeline("h", 5_000, 0) == null; // a position without a length tells nothing
+        assert AndroidJsRows.timeline("h", -1, -1) == null; // another player that reports nothing
     }
 
     // The poster DDD gets for a torrent from web Lampa: TMDB card poster_path, then the config's poster, then thumbnail.
